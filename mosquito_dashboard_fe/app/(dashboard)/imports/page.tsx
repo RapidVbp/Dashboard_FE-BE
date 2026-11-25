@@ -1,18 +1,12 @@
 'use client'
 import React, { useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, Download, FileText, FileUp, Upload } from 'lucide-react'
-import Skeleton from 'react-loading-skeleton'
-import { formatTimestamp } from '@/lib/date'
+import Link from 'next/link'
+import { AlertTriangle, CheckCircle2, ChevronDown, Download, FileText, FileUp, History, Upload } from 'lucide-react'
 import { downloadCsv } from '@/lib/csv'
 import {
-  EXPORT_COLUMNS, IGNORED_COLUMNS, OPTIONAL_COLUMNS, useDeleteImport, useImports, useUploadImport,
+  EXPORT_COLUMNS, IGNORED_COLUMNS, KIND_LABELS, OPTIONAL_COLUMNS, useUploadImport,
   type ImportKind, type ImportReport,
 } from '@/hooks/imports'
-
-const KIND_LABELS: Record<ImportKind, string> = {
-  'sensor-readings': 'Sensor readings',
-  'mosquito-events': 'Mosquito events',
-}
 
 const KIND_OPTIONS: { kind: ImportKind; hint: string }[] = [
   { kind: 'sensor-readings', hint: 'Temperature, humidity, pressure, battery' },
@@ -260,62 +254,6 @@ function UploadForm() {
   )
 }
 
-function PastImports() {
-  const { data, isLoading, error } = useImports()
-  const remove = useDeleteImport()
-
-  const del = (id: number, rows: number) => {
-    if (window.confirm(`Delete this import and the ${rows} row(s) it added? This cannot be undone.`)) {
-      remove.mutate(id, { onError: (err) => window.alert(err.message) })
-    }
-  }
-
-  if (isLoading) return <Skeleton count={3} height={36} className="mb-2" />
-  if (error) return <p className="text-sm text-red-500">Failed to load imports.</p>
-  if (!data || data.length === 0) {
-    return (
-      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-gray-200 py-10 text-center">
-        <FileUp size={24} className="text-gray-300" />
-        <p className="text-sm text-gray-500">No imports yet. Files you import will appear here.</p>
-      </div>
-    )
-  }
-
-  return (
-    <div className="overflow-x-auto border border-gray-200 rounded-lg">
-      <table className="min-w-full divide-y divide-gray-100">
-        <thead className="bg-gray-50">
-          <tr>
-            <th className={th}>Imported</th>
-            <th className={th}>Type</th>
-            <th className={th}>Name</th>
-            <th className={th}>File</th>
-            <th className={th}>Rows added</th>
-            <th className={th}>Duplicates skipped</th>
-            <th className={th}></th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100">
-          {data.map((b) => (
-            <tr key={b.id}>
-              <td className={td}>{formatTimestamp(b.created_at)}</td>
-              <td className={td}>{KIND_LABELS[b.kind]}</td>
-              <td className={td}>{b.label ?? <span className="text-gray-400">Unnamed</span>}</td>
-              <td className={td}>{b.filename ?? '—'}</td>
-              <td className={td}>{b.rows_imported}</td>
-              <td className={td}>{b.rows_skipped}</td>
-              <td className={td}>
-                <button onClick={() => del(b.id, b.rows_imported)} disabled={remove.isPending}
-                  className="text-xs text-red-600 underline disabled:opacity-50">Delete</button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
 export default function ImportsPage() {
   return (
     <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-6">
@@ -329,11 +267,10 @@ export default function ImportsPage() {
         </p>
       </div>
       <UploadForm />
-      <div>
-        <h2 className="font-semibold text-gray-900">Past imports</h2>
-        <p className="text-xs text-gray-500 mt-1">Deleting an import removes only the rows it added.</p>
-      </div>
-      <PastImports />
+      <Link href="/imports/history"
+        className="flex items-center gap-1.5 text-sm text-primary hover:underline w-fit">
+        <History size={16} /> Past imports
+      </Link>
     </div>
   )
 }

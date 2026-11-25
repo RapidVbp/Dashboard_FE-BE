@@ -6,6 +6,11 @@ import { apiFetch } from "@/api/base"
 
 export type ImportKind = "sensor-readings" | "mosquito-events"
 
+export const KIND_LABELS: Record<ImportKind, string> = {
+  "sensor-readings": "Sensor readings",
+  "mosquito-events": "Mosquito events",
+}
+
 // Mirrors SENSOR_READING_COLUMNS / MOSQUITO_EVENT_COLUMNS in the backend's
 // app/api_access/queries.py (the export column order).
 export const EXPORT_COLUMNS: Record<ImportKind, string[]> = {
@@ -59,8 +64,18 @@ export type DataImport = {
 
 const KEY = ["imports"]
 
-export const useImports = () =>
-  useQuery<DataImport[]>({ queryKey: KEY, queryFn: () => apiFetch("/imports") })
+export type ImportFilters = { q?: string; kind?: ImportKind | ""; date_from?: string; date_to?: string }
+
+export const useImports = (filters: ImportFilters = {}) => {
+  const params = new URLSearchParams(
+    Object.entries(filters).filter(([, v]) => v) as [string, string][],
+  )
+  const qs = params.toString()
+  return useQuery<DataImport[]>({
+    queryKey: [...KEY, qs],
+    queryFn: () => apiFetch(`/imports${qs ? `?${qs}` : ""}`),
+  })
+}
 
 export const useUploadImport = () => {
   const queryClient = useQueryClient()

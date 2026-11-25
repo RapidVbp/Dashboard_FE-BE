@@ -24,12 +24,12 @@ import csv
 import io
 import math
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import case, func, text, tuple_, update
+from sqlalchemy import case, func, or_, text, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.api_access.queries import MOSQUITO_EVENT_COLUMNS, SENSOR_READING_COLUMNS
@@ -494,8 +494,27 @@ def _scoped(session: Session, user: UserResponse):
 
 
 @router.get("", response_model=list[DataImportResponse])
-def list_imports(session: Session = Depends(get_db), user: UserResponse = Depends(require_admin)):
-    return _scoped(session, user).order_by(DataImport.created_at.desc(), DataImport.id.desc()).all()
+def list_imports(
+    q: Optional[str] = Query(default=None, max_length=120,
+                             description="Matches the batch name or the filename, case-insensitive"),
+    kind: Optional[str] = Query(default=None, description=f"{SENSOR} | {MOSQUITO}"),
+    date_from: Optional[date] = Query(default=None, description="Imported on or after this date (UTC)"),
+    date_to: Optional[date] = Query(default=None, description="Imported on or before this date (UTC), inclusive"),
+    session: Session = Depends(get_db),
+    user: UserResponse = Depends(require_admin),
+):
+    batches = _scoped(session, user)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        batches = batches.filter(or_(DataImport.label.ilike(like), DataImport.filename.ilike(like)))
+    if kind in (SENSOR, MOSQUITO):
+        batches = batches.filter(DataImport.kind == kind)
+    if date_from:
+        batches = batches.filter(DataImport.created_at >= datetime.combine(date_from, time.min))
+    if date_to:
+        # Inclusive: a batch imported at 23:59 on date_to still matches.
+        batches = batches.filter(DataImport.created_at < datetime.combine(date_to, time.min) + timedelta(days=1))
+    return batches.order_by(DataImport.created_at.desc(), DataImport.id.desc()).all()
 
 
 @router.delete("/{import_id}", status_code=204)

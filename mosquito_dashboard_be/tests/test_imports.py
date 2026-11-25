@@ -640,3 +640,32 @@ def test_label_is_stored_trimmed_and_returned(client, as_user, world, db_session
                 content=sensor_csv((world["d1"], "2026-03-03T12:00:00Z", "3", "True")).encode(),
                 headers={"Content-Type": "text/csv"})
     assert db_session.query(DataImport).order_by(DataImport.id.desc()).first().label is None
+
+
+def test_list_filters_by_name_kind_and_date(client, as_user, world, db_session):
+    """The history page's filters: name/filename search, kind, and an
+    inclusive date range on the import's own created_at."""
+    as_user(world["admin"])
+    client.post("/imports/sensor-readings", params={"filename": "august.csv", "label": "Kumasi traps"},
+                content=sensor_csv((world["d1"], "2026-03-01T12:00:00Z", "1", "True")).encode(),
+                headers={"Content-Type": "text/csv"})
+    client.post("/imports/sensor-readings", params={"filename": "sept.csv", "label": "Accra traps"},
+                content=sensor_csv((world["d1"], "2026-03-02T12:00:00Z", "2", "True")).encode(),
+                headers={"Content-Type": "text/csv"})
+    kumasi, accra = (db_session.query(DataImport).order_by(DataImport.id).all())
+
+    # Name search is case-insensitive and also matches the filename.
+    assert [b["id"] for b in client.get("/imports", params={"q": "kumasi"}).json()] == [kumasi.id]
+    assert [b["id"] for b in client.get("/imports", params={"q": "SEPT"}).json()] == [accra.id]
+    assert len(client.get("/imports", params={"q": "traps"}).json()) == 2
+    assert client.get("/imports", params={"q": "nothing"}).json() == []
+
+    # Kind narrows; an unknown kind is ignored rather than returning nothing.
+    assert len(client.get("/imports", params={"kind": "sensor-readings"}).json()) == 2
+    assert client.get("/imports", params={"kind": "mosquito-events"}).json() == []
+
+    # The day each batch was imported is inside an inclusive from/to range.
+    today = kumasi.created_at.date()
+    assert len(client.get("/imports", params={"date_from": str(today), "date_to": str(today)}).json()) == 2
+    assert client.get("/imports", params={"date_from": str(today + timedelta(days=1))}).json() == []
+    assert client.get("/imports", params={"date_to": str(today - timedelta(days=1))}).json() == []
