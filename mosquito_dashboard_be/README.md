@@ -1,0 +1,222 @@
+# Mosquito Dashboard — Backend
+
+REST API and MQTT ingester for the Mosquito Surveillance Dashboard. Field
+traps publish environmental sensor readings and mosquito detections over MQTT;
+this service stores them in PostgreSQL and serves them to the dashboard
+frontend ([mosquito_dashboard_fe](https://github.com/Ackahkelvin45/mosquito_dashboard_fe))
+and to external consumers through a read-only, API-key-protected public API.
+
+## Stack
+
+- Python 3.13, FastAPI, Uvicorn
+- SQLAlchemy 2 + Alembic, PostgreSQL 16
+- MQTT via `fastapi-mqtt` (gmqtt), Eclipse Mosquitto 2 broker
+- JWT auth (PyJWT, bcrypt), email via Resend, browser push via `pywebpush`
+- Dependencies managed with [uv](https://docs.astral.sh/uv/) (`pyproject.toml`, `uv.lock`)
+- Tests: pytest on in-memory SQLite
+
+## Running locally
+
+### With Docker Compose
+
+```bash
+# create .env first (see "Environment variables" below)
+docker compose up -d --build
+```
+
+This starts PostgreSQL (port 5432), Mosquitto (port 1883, anonymous access)
+and the API on http://localhost:8000. The API container runs
+`alembic upgrade head` and then Uvicorn. Compose overrides `DATABASE_URL`,
+`MQTT_BROKER` and `MQTT_PORT` to point at its own containers.
+
+`docker-compose.test.yml` runs a separate test stack (API on 8001, Postgres on
+5433, Mosquitto on 1884) and reads `.env.test`.
+
+### Without Docker
+
+Needs Python 3.13, uv, a PostgreSQL database and an MQTT broker.
+
+```bash
+uv sync                                   # installs app + dev dependencies into .venv
+uv run alembic upgrade head               # apply migrations
+uv run uvicorn app.core.main:app --reload --port 8000
+```
+
+On startup the app connects to the database and the MQTT broker, then starts its
+background jobs scheduler. If the database or the broker can't be reached, the app
+exits; if the jobs scheduler fails, the error is printed and the API keeps running.
+
+## Environment variables
+
+Read from the environment or a `.env` file in the repo root. Never commit
+`.env` (it is gitignored). Names and purpose only:
+
+**Required** (`app/core/config.py`, the app will not start without them):
+
+| Name | Purpose |
+|---|---|
+| `DATABASE_URL` | SQLAlchemy URL of the PostgreSQL database (also used by Alembic) |
+| `JWT_SECRET_KEY` | Secret for signing access/refresh tokens |
+| `JWT_ALGORITHM` | JWT signing algorithm (e.g. `HS256`) |
+| `JWT_EXPIRATION_TIME` | Required by `Settings` (integer); not currently read elsewhere |
+| `JWT_REFRESH_TOKEN_EXPIRE_SECONDS` | Refresh token lifetime |
+| `RESEND_API_KEY` | Resend API key for outgoing email |
+| `EMAIL_FROM` | Sender address for outgoing email |
+| `MQTT_BROKER` | MQTT broker host |
+| `MQTT_PORT` | MQTT broker port |
+| `TOPIC_SENSOR_DATA` | MQTT subscription for sensor readings (see below) |
+| `TOPIC_MOSQUITO_COUNT` | MQTT subscription for mosquito detections (see below) |
+| `MQTT_CLIENT_ID` | MQTT client id of this service |
+
+**Optional** (have defaults):
+
+| Name | Purpose |
+|---|---|
+| `CORS_ORIGINS` | Comma-separated allowed origins (default includes `http://localhost:3000`) |
+| `SQL_ECHO` | Log every SQL statement |
+| `JWT_ACCESS_TOKEN_EXPIRE_SECONDS` | Access token lifetime (default 1800) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_CLAIMS_EMAIL` | Web push (VAPID) keys; browser push is only configured when all three are set |
+| `DASHBOARD_BASE_URL` | Frontend URL used for links in emails |
+| `NOTIFY_*`, `MONITOR_*`, `AUDIT_RETENTION_DAYS` | Alert thresholds, job intervals and retention periods |
+| `NOMINATIM_URL`, `NOMINATIM_USER_AGENT`, `NOMINATIM_TIMEOUT`, `NOMINATIM_MIN_INTERVAL` | Reverse geocoding of device positions |
+| `DEVICE_MIN_MOVE_METRES`, `DEVICE_GEOCODE_RETRY_SECONDS` | Device relocation / geocode retry tuning |
+
+The notification-related variables are documented in
+[docs/notifications/DEPLOYMENT.md](docs/notifications/DEPLOYMENT.md).
+
+## Tests
+
+```bash
+uv run pytest -q
+```
+
+Tests use in-memory SQLite and `tests/conftest.py` sets defaults for every
+required setting, so no `.env`, database or broker is needed. CI
+(`.github/workflows/ci.yml`) runs the same command on every push and pull
+request.
+
+## Database migrations
+
+Migrations live in `alembic/versions/`. Alembic reads `DATABASE_URL` from the
+environment / `.env`.
+
+```bash
+uv run alembic upgrade head                              # apply
+uv run alembic revision --autogenerate -m "describe change"  # create
+```
+
+The Docker image applies `alembic upgrade head` on every container start.
+
+## Backups
+
+`deploy/backup.sh` makes a gzipped `pg_dump` of the production database and
+keeps two copies: one on the server in `/var/backups/mosquito` (14 days) and
+one in Google Drive, encrypted, through rclone (30 days). Run everything below
+as root on the server (`sudo -i`): cron, Docker and the rclone config must all
+belong to the same user.
+
+### One-time setup
+
+1. Install rclone: `curl https://rclone.org/install.sh | bash`
+2. Connect Google Drive. Run `rclone config` and choose: `n` (new remote),
+   name `gdrive`, storage `drive`, leave client id and secret blank, scope
+   `drive.file` (rclone only sees files it created), then answer `n` to
+   "Use web browser to automatically authenticate". It prints an
+   `rclone authorize "drive" ...` command: run that on a computer with a
+   browser and rclone installed, sign in with the project's Google account,
+   and paste the token it prints back into the server.
+3. Add encryption on top. Run `rclone config` again: `n`, name
+   `mosquito-backup`, storage `crypt`, remote `gdrive:mosquito-backups`,
+   filename encryption `standard`, and let rclone generate both passwords
+   (the password and the "password2" salt). Then run
+   `rclone config show mosquito-backup` and **store its whole output in the
+   project's password manager**: it holds both passwords and the settings.
+   Without them the Drive copies cannot be read, and nobody can recover them.
+4. Test: `/path/to/mosquito_dashboard_be/deploy/backup.sh`, then
+   `ls -l /var/backups/mosquito` and `rclone ls mosquito-backup:`.
+5. Schedule it nightly at 02:00. Run `crontab -e` and add:
+
+   ```
+   0 2 * * * /path/to/mosquito_dashboard_be/deploy/backup.sh >> /var/log/mosquito-backup.log 2>&1
+   ```
+
+Check `/var/log/mosquito-backup.log` after the first night: every run ends with
+a `copied to mosquito-backup:` line. Retention and paths can be changed with
+the `KEEP_LOCAL_DAYS`, `KEEP_REMOTE_DAYS`, `BACKUP_DIR` and `RCLONE_REMOTE`
+variables at the top of the script.
+
+A failed run only writes to that log, so nobody notices on their own. To be
+alerted, create a free check at [healthchecks.io](https://healthchecks.io)
+(period 1 day, grace 2 hours) and put its URL in the cron line:
+`0 2 * * * HEALTHCHECK_URL=https://hc-ping.com/<uuid> /path/to/.../deploy/backup.sh >> ...`.
+The script pings it only after a fully successful run; if a night is missed,
+healthchecks.io emails you.
+
+### Restore drill (safe, touches nothing live)
+
+Restore a backup into a throwaway database next to the real one and check it:
+
+```bash
+cd /path/to/mosquito_dashboard_be
+FILE=/var/backups/mosquito/mosquito_2026-11-24_0200.sql.gz   # or: rclone copy mosquito-backup:<name> /tmp/
+docker compose exec -T db createdb -U mosquito restore_check
+gunzip -c "$FILE" | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 --single-transaction -U mosquito -d restore_check
+docker compose exec -T db psql -U mosquito -d restore_check -c "select count(*) from devices;"
+docker compose exec -T db dropdb -U mosquito restore_check
+```
+
+The restore line must end without an error; any error stops it and rolls it
+back. Note the date and the counts each time you run the drill.
+
+### Real restore (replaces the live database)
+
+Only after confirming the backup with the drill above. Run it as one block:
+it stops at the first error, and it backs up the current database first, so
+the restore itself can be undone.
+
+```bash
+( set -e                           # brackets: an error stops the block, not your SSH session
+cd /path/to/mosquito_dashboard_be
+FILE=/var/backups/mosquito/mosquito_2026-11-24_0200.sql.gz   # the backup to restore
+test -s "$FILE"                    # stop here if the file is missing or empty
+deploy/backup.sh                   # safety copy of the database being replaced
+docker compose stop api
+docker compose exec -T db dropdb --force -U mosquito mosquito_dashboard
+docker compose exec -T db createdb -U mosquito mosquito_dashboard
+gunzip -c "$FILE" | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 --single-transaction -U mosquito -d mosquito_dashboard
+docker compose start api
+)
+```
+
+## API documentation
+
+- Interactive Swagger UI: `http://localhost:8000/docs` (FastAPI default)
+- Public data API (API-key access, `/api/v1/...`): [docs/public_api.md](docs/public_api.md)
+- Notification system: [docs/notifications/README.md](docs/notifications/README.md)
+
+## MQTT topics
+
+The service subscribes to `TOPIC_SENSOR_DATA` and `TOPIC_MOSQUITO_COUNT`, plus
+the same two with a `_test` suffix. Topics are parsed as
+`mosquito_dashboard/<device_uuid>/<event_type>`, so the expected values are:
+
+| Topic | Payload |
+|---|---|
+| `mosquito_dashboard/+/sensor_data` | Environmental reading (temperature, humidity, pressure, battery, trap status, optional GPS fix) |
+| `mosquito_dashboard/+/mosquito_data` | Batch of mosquito detections (species, genus, sex, model confidence, ...) |
+| `mosquito_dashboard/+/sensor_data_test`, `mosquito_dashboard/+/mosquito_data_test` | Same payloads from a device in Test mode: stored and marked as test; they do not trigger notifications or add to the device's mosquito total |
+
+The `<device_uuid>` must belong to a registered device. Messages from unknown
+devices are not stored as readings; they are recorded as sightings so the
+dashboard can offer to register the device. Payload handling is in
+`app/core/mqtt_client.py`.
+
+## Frontend connection
+
+The frontend calls this API over HTTP using `NEXT_PUBLIC_BACKEND_API_URL`
+(e.g. `http://localhost:8000` locally) with a JWT bearer token. The
+frontend's origin must be listed in `CORS_ORIGINS`.
+
+## Licence
+
+To be decided.

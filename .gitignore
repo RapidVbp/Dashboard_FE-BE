@@ -1,0 +1,9 @@
+.DS_Store
+.coverage
+
+# Only the two app directories are tracked here; everything else at the repo
+# root is local working material (specs, lesson decks, diagrams, todo notes).
+/*
+!/.gitignore
+!/mosquito_dashboard_be/
+!/mosquito_dashboard_fe/

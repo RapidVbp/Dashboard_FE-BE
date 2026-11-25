@@ -1,0 +1,56 @@
+# Project name is PINNED: Compose otherwise derives it from the directory
+# name, so moving/renaming the checkout would silently create a parallel
+# stack with a NEW EMPTY postgres volume (prod data lives in
+# mosquito_dashboard_be_postgres_data). Never change this value.
+name: mosquito_dashboard_be
+
+services:
+  db:
+    restart: unless-stopped
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mosquito
+      POSTGRES_PASSWORD: ***REMOVED***
+      POSTGRES_DB: mosquito_dashboard
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mosquito -d mosquito_dashboard"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mosquitto:
+    restart: unless-stopped
+    image: eclipse-mosquitto:2
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h localhost -p 1883 -t healthcheck -n -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    restart: unless-stopped
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://mosquito:***REMOVED***@db:5432/mosquito_dashboard
+      MQTT_BROKER: mosquitto
+      MQTT_PORT: 1883
+    depends_on:
+      db:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
