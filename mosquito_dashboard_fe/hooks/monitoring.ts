@@ -61,12 +61,13 @@ export const useModelPerformance = (days: number) => {
 }
 
 export const useSurveillanceReport = (
-  period: ReportPeriod, end: string, region?: string, clusterId?: number,
+  period: ReportPeriod, end: string, region?: string, clusterId?: number, start?: string,
 ) => {
   return useQuery({
-    queryKey: ["reports", "surveillance", period, end, region ?? null, clusterId ?? null],
-    queryFn: () => getSurveillanceReport(period, end, region, clusterId),
-    enabled: Boolean(end),
+    queryKey: ["reports", "surveillance", period, end, region ?? null, clusterId ?? null, start ?? null],
+    queryFn: () => getSurveillanceReport(period, end, region, clusterId, start),
+    // A custom range needs both ends before it means anything.
+    enabled: Boolean(end) && (period !== "custom" || Boolean(start)),
     refetchOnWindowFocus: false,
   })
 }

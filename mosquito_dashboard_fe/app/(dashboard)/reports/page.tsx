@@ -14,6 +14,12 @@ import { formatTimestamp, parseApiDate } from '@/lib/date'
 import type { ReportPeriod, SurveillanceReport } from '@/queries/monitoring/monitoringQueries'
 
 const NO_DATA = 'No data for this period.'
+
+const PERIODS: [ReportPeriod, string][] = [
+  ['weekly', 'Week'],
+  ['monthly', 'Month'],
+  ['custom', 'Date range'],
+]
 const today = () => new Date().toISOString().slice(0, 10)
 const day = (iso: string) =>
   parseApiDate(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -158,7 +164,7 @@ function Report({ r }: { r: SurveillanceReport }) {
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold text-gray-900">
-          {r.period === 'weekly' ? 'Weekly' : 'Monthly'} surveillance report
+          {r.period === 'weekly' ? 'Weekly' : r.period === 'monthly' ? 'Monthly' : 'Custom-range'} surveillance report
         </h1>
         <p className="text-sm text-gray-600">
           {day(r.period_start)} – {lastDay(r.period_end)} (UTC) · {r.scope}
@@ -278,6 +284,7 @@ function Report({ r }: { r: SurveillanceReport }) {
 export default function ReportsPage() {
   const [period, setPeriod] = useState<ReportPeriod>('weekly')
   const [end, setEnd] = useState(today)
+  const [start, setStart] = useState('')
   const [region, setRegion] = useState('')
   const [clusterId, setClusterId] = useState('')
   const { data: options } = useMosquitoFilterOptions()
@@ -288,6 +295,7 @@ export default function ReportsPage() {
   const clusters = useMemo(() => extractItems<Cluster>(clustersRaw), [clustersRaw])
   const { data, isLoading, error } = useSurveillanceReport(
     period, end, region || undefined, clusterId ? Number(clusterId) : undefined,
+    period === 'custom' ? start : undefined,
   )
 
   const control = 'text-sm px-3 py-1.5 rounded-lg border border-gray-300 bg-white'
@@ -300,17 +308,26 @@ export default function ReportsPage() {
         </h1>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex gap-2">
-            {(['weekly', 'monthly'] as const).map((p) => (
+            {PERIODS.map(([p, label]) => (
               <button key={p} onClick={() => setPeriod(p)}
                 className={`text-sm px-3 py-1.5 rounded-lg border ${period === p
                   ? 'bg-gray-900 text-white border-gray-900' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}`}>
-                {p === 'weekly' ? 'Weekly' : 'Monthly'}
+                {label}
               </button>
             ))}
           </div>
+          {period === 'custom' && (
+            <label className="text-xs text-gray-500 flex flex-col gap-1">
+              From (UTC)
+              <input type="date" value={start} max={end || today()}
+                onChange={(e) => setStart(e.target.value)} className={control} />
+            </label>
+          )}
           <label className="text-xs text-gray-500 flex flex-col gap-1">
-            {period === 'weekly' ? 'Week ending (UTC)' : 'Any day in month (UTC)'}
-            <input type="date" value={end} max={today()} onChange={(e) => setEnd(e.target.value)} className={control} />
+            {period === 'weekly' ? 'Week ending (UTC)'
+              : period === 'monthly' ? 'Any day in month (UTC)' : 'To (UTC)'}
+            <input type="date" value={end} max={today()} min={period === 'custom' ? start || undefined : undefined}
+              onChange={(e) => setEnd(e.target.value)} className={control} />
           </label>
           {canFilterByCluster && (
             <label className="text-xs text-gray-500 flex flex-col gap-1">
@@ -336,15 +353,15 @@ export default function ReportsPage() {
           <button onClick={() => window.print()} disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
             <Printer size={15} /> Print / Save as PDF
           </button>
-          <button onClick={() => data && downloadCsv(`surveillance_report_${data.period}_${end}`, COLUMNS, csvRows(data))}
+          <button onClick={() => data && downloadCsv(`surveillance_report_${data.period}_${period === 'custom' ? `${start}_to_${end}` : end}`, COLUMNS, csvRows(data))}
             disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
             <Download size={15} /> Download CSV
           </button>
         </div>
       </div>
 
-      {!end ? (
-        <Empty text="Choose a date." />
+      {!end || (period === 'custom' && !start) ? (
+        <Empty text={period === 'custom' ? 'Choose a start and end date.' : 'Choose a date.'} />
       ) : isLoading ? (
         <Skeleton count={6} height={48} className="mb-2" />
       ) : error || !data ? (

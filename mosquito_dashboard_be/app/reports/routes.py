@@ -11,6 +11,9 @@ Periods (naive UTC, half-open [start, end)):
   * monthly = the calendar month containing `end`; previous = the calendar
     month before. A month still in progress is reported as far as it goes
     (`period_complete` = false), so compare it with care.
+  * custom  = [`start`, `end`] inclusive of both days; previous = the window
+    of the same length immediately before it, so a 10-day report compares
+    against the 10 days before it.
 
 Scope: visible_cluster_ids (own cluster + public; super admin all), narrowed
 by optional cluster_id / region. Non-guest users only. Alerts and data quality
@@ -46,7 +49,7 @@ from app.trap_counts.routes import compare_collections, require_member
 
 router = APIRouter()
 
-Period = Literal["weekly", "monthly"]
+Period = Literal["weekly", "monthly", "custom"]
 
 
 # ── Schemas ──────────────────────────────────────────────────────────────────
@@ -159,15 +162,27 @@ class SurveillanceReport(BaseModel):
 
 # ── Period ───────────────────────────────────────────────────────────────────
 
-def period_bounds(period: Period, end: date) -> tuple[datetime, datetime]:
+def period_bounds(period: Period, end: date, start: Optional[date] = None) -> tuple[datetime, datetime]:
+    """`start` is required for (and only used by) the custom period."""
+    if period == "custom":
+        if start is None:
+            raise HTTPException(status_code=422, detail="start is required for a custom period")
+        if start > end:
+            raise HTTPException(status_code=422, detail="start cannot be after end")
+        return datetime.combine(start, time()), datetime.combine(end + timedelta(days=1), time())
     if period == "weekly":
         stop = datetime.combine(end + timedelta(days=1), time())
         return stop - timedelta(days=7), stop
-    start = datetime(end.year, end.month, 1)
-    return start, datetime(end.year + end.month // 12, end.month % 12 + 1, 1)
+    first = datetime(end.year, end.month, 1)
+    return first, datetime(end.year + end.month // 12, end.month % 12 + 1, 1)
 
 
-def previous_bounds(period: Period, start: datetime) -> tuple[datetime, datetime]:
+def previous_bounds(period: Period, start: datetime,
+                    stop: Optional[datetime] = None) -> tuple[datetime, datetime]:
+    if period == "custom":
+        # The same number of days immediately before the window — the only
+        # comparison that means anything for an arbitrary range.
+        return start - (stop - start), start
     return period_bounds(period, (start - timedelta(days=1)).date())
 
 
@@ -306,7 +321,9 @@ def _manual_vs_ai(session: Session, ids: list[int], start: datetime, stop: datet
 @router.get("/surveillance", response_model=SurveillanceReport)
 def surveillance_report(
     period: Period = Query(default="weekly"),
-    end: Optional[date] = Query(default=None, description="Last day of a weekly report / any day of the month (UTC). Default today."),
+    end: Optional[date] = Query(default=None, description="Last day of a weekly report / any day of the month / last day of a custom range (UTC). Default today."),
+    start_date: Optional[date] = Query(default=None, alias="start",
+                                       description="First day of a custom range (UTC). Required when period=custom, ignored otherwise."),
     cluster_id: Optional[int] = Query(default=None),
     region: Optional[str] = Query(default=None, description="Exact region name (case-insensitive)."),
     session: Session = Depends(get_db),
@@ -326,8 +343,8 @@ def surveillance_report(
     region = region.strip() if region else None
     if region:
         device_q = device_q.filter(func.lower(Device.region) == region.lower())
-    start, stop = period_bounds(period, end)
-    prev_start, prev_stop = previous_bounds(period, start)
+    start, stop = period_bounds(period, end, start_date)
+    prev_start, prev_stop = previous_bounds(period, start, stop)
     last = stop - timedelta(microseconds=1)  # DashboardService windows are inclusive
     complete = stop <= now
 

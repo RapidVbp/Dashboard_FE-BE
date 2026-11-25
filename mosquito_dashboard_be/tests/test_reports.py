@@ -4,7 +4,7 @@ alert de-duplication, empty period."""
 from datetime import date, datetime, timedelta
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.authentication.enums import UserRole
@@ -12,7 +12,7 @@ from app.authentication.schema import UserResponse
 from app.core.database import get_db
 from app.device.models import MosquitoEvent, MosquitoIndividualReading, SensorDeviceReading
 from app.notification.enums import NotificationType
-from app.reports.routes import period_bounds
+from app.reports.routes import period_bounds, previous_bounds
 from app.trap_counts.models import ManualTrapCount
 from utils.protected_route import get_current_user, get_current_user_or_guest, guest_user
 
@@ -84,6 +84,38 @@ def test_period_bounds():
     assert period_bounds("weekly", END) == (datetime(2026, 3, 5), datetime(2026, 3, 12))
     assert period_bounds("monthly", END) == (datetime(2026, 3, 1), datetime(2026, 4, 1))
     assert period_bounds("monthly", date(2025, 12, 31)) == (datetime(2025, 12, 1), datetime(2026, 1, 1))
+
+
+def test_custom_period_bounds_and_previous_window():
+    """A custom range covers both end days, and compares against the same
+    number of days immediately before it."""
+    start, stop = period_bounds("custom", date(2026, 3, 10), date(2026, 3, 1))
+    assert (start, stop) == (datetime(2026, 3, 1), datetime(2026, 3, 11))  # 10 days
+    assert previous_bounds("custom", start, stop) == (datetime(2026, 2, 19), datetime(2026, 3, 1))
+
+    # A single day is a valid range.
+    one = period_bounds("custom", date(2026, 3, 5), date(2026, 3, 5))
+    assert one == (datetime(2026, 3, 5), datetime(2026, 3, 6))
+
+    with pytest.raises(HTTPException):  # start after end
+        period_bounds("custom", date(2026, 3, 1), date(2026, 3, 10))
+    with pytest.raises(HTTPException):  # start missing
+        period_bounds("custom", date(2026, 3, 10))
+
+
+def test_custom_period_endpoint(client, as_user, world, db_session):
+    as_user(world["user"])
+    r = client.get("/reports/surveillance",
+                   params={"period": "custom", "start": "2026-03-01", "end": "2026-03-10"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["period_start"].startswith("2026-03-01")
+    assert body["period_end"].startswith("2026-03-11")      # exclusive
+    assert body["previous_start"].startswith("2026-02-19")  # same length, immediately before
+
+    # start is required for a custom period.
+    assert client.get("/reports/surveillance", params={"period": "custom", "end": "2026-03-10"}
+                      ).status_code == 422
 
 
 def test_section_math_and_test_mode_excluded(client, as_user, world, db_session):

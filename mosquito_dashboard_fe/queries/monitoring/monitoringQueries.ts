@@ -191,7 +191,7 @@ export async function getModelPerformance(days: number): Promise<ModelPerformanc
 
 // Surveillance report (/reports/surveillance) — measured figures only; null /
 // empty = nothing was measured, never 0-filled. Times are naive UTC.
-export type ReportPeriod = "weekly" | "monthly";
+export type ReportPeriod = "weekly" | "monthly" | "custom";
 type Named = { name: string; count: number };
 type Measure = { readings: number; mean: number | null; min: number | null; max: number | null };
 type DeviceIssue = {
@@ -268,9 +268,10 @@ export type SurveillanceReport = {
 };
 
 export async function getSurveillanceReport(
-  period: ReportPeriod, end: string, region?: string, clusterId?: number,
+  period: ReportPeriod, end: string, region?: string, clusterId?: number, start?: string,
 ): Promise<SurveillanceReport> {
   const params = new URLSearchParams({ period, end });
+  if (period === "custom" && start) params.set("start", start);
   if (region) params.set("region", region);
   if (clusterId) params.set("cluster_id", String(clusterId));
   return apiFetch(`/reports/surveillance?${params}`);
