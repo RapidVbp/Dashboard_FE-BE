@@ -1,7 +1,7 @@
 'use client'
 import React, { useState } from 'react'
 import Link from 'next/link'
-import { ClipboardCheck } from 'lucide-react'
+import { ClipboardCheck, Info, X } from 'lucide-react'
 import Skeleton from 'react-loading-skeleton'
 import { useDataQuality } from '@/hooks/monitoring'
 import { formatTimestamp } from '@/lib/date'
@@ -86,6 +86,7 @@ function Delay({ d, threshold }: { d: DataQualityDevice; threshold: number }) {
 
 export default function DataQualityPage() {
   const [days, setDays] = useState(7)
+  const [showInfo, setShowInfo] = useState(false)
   const { data, isLoading, error } = useDataQuality(days)
 
   const th = 'px-4 py-3 text-left text-xs font-semibold text-gray-500 whitespace-nowrap'
@@ -97,6 +98,16 @@ export default function DataQualityPage() {
         <div>
           <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
             <ClipboardCheck size={20} /> Data Quality
+            <button
+              type="button"
+              onClick={() => setShowInfo(true)}
+              disabled={!data}
+              aria-label="How these figures are measured"
+              title="How these figures are measured"
+              className="text-gray-400 hover:text-gray-700 disabled:opacity-40 disabled:hover:text-gray-400"
+            >
+              <Info size={18} />
+            </button>
           </h1>
           <p className="text-sm text-gray-500 mt-1 max-w-3xl">
             How complete and plausible each device&apos;s data is. Based on live readings only;
@@ -195,7 +206,22 @@ export default function DataQualityPage() {
             </table>
           </div>
 
-          <ul className="text-xs text-gray-500 space-y-1 list-disc pl-5">
+          {showInfo && (
+            <div className="fixed inset-0 z-50 flex overflow-y-auto p-4">
+              <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowInfo(false)} />
+              <div className="relative z-10 m-auto bg-white rounded-2xl shadow-2xl w-full max-w-2xl animate-in fade-in zoom-in-95 duration-200">
+                <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-gray-100">
+                  <h2 className="text-base font-semibold text-gray-900 font-raleway">How these figures are measured</h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowInfo(false)}
+                    aria-label="Close"
+                    className="text-gray-400 hover:text-gray-700"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <ul className="text-xs text-gray-500 space-y-2 list-disc pl-10 pr-6 py-5">
             <li>
               <strong>Missing values</strong>: share of readings where the device reported no valid
               value for that field. 100% can also mean the device&apos;s firmware never sends that field
@@ -234,7 +260,10 @@ export default function DataQualityPage() {
               stored before this check. Counted by when they arrived, test mode included; the error log
               keeps {data.error_retention_days} days, so longer periods only count the most recent days.
             </li>
-          </ul>
+                </ul>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>
