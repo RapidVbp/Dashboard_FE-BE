@@ -142,11 +142,17 @@ function Report({ r }: { r: SurveillanceReport }) {
   const m = r.manual_vs_ai
   const sign = (v: number) => (v >= 0 ? '+' : '')
   const prev = `${s.previous_detections.toLocaleString()} in the previous period (${s.previous_devices_reporting} device(s) reporting)`
-  const change = s.change === null
-    ? `Comparison available once the period ends. Previous period: ${prev}.`
-    : s.change_pct === null
-      ? `${sign(s.change)}${s.change.toLocaleString()} vs ${prev}; no % change (previous period had 0).`
-      : `${sign(s.change)}${s.change.toLocaleString()} (${sign(s.change_pct)}${s.change_pct}%) vs ${prev}.`
+  // Nothing reported at either end is not a measured "+0": with no devices
+  // reporting in either period there is no comparison to state, and claiming
+  // one contradicts the report's own never-0-filled rule.
+  const nothingMeasured = s.devices_reporting === 0 && s.previous_devices_reporting === 0
+  const change = nothingMeasured
+    ? `No device reported in this period or in the previous one (${day(r.previous_start)} – ${lastDay(r.previous_end)}), so there is nothing to compare.`
+    : s.change === null
+      ? `Comparison available once the period ends. Previous period: ${prev}.`
+      : s.change_pct === null
+        ? `${sign(s.change)}${s.change.toLocaleString()} vs ${prev}; no % change (previous period had 0).`
+        : `${sign(s.change)}${s.change.toLocaleString()} (${sign(s.change_pct)}${s.change_pct}%) vs ${prev}.`
 
   return (
     <div className="flex flex-col gap-6">
