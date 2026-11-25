@@ -1,9 +1,13 @@
 'use client'
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { Download, FileBarChart, Printer } from 'lucide-react'
 import Skeleton from 'react-loading-skeleton'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useSurveillanceReport } from '@/hooks/monitoring'
+import { useClusters } from '@/hooks/device'
+import { useRole } from '@/hooks/useRole'
+import { extractItems, MAX_PAGE_SIZE } from '@/lib/pagination'
+import type { Cluster } from '@/types/api'
 import { useMosquitoFilterOptions } from '@/hooks/mosquito'
 import { downloadCsv, type CsvColumn } from '@/lib/csv'
 import { formatTimestamp, parseApiDate } from '@/lib/date'
@@ -269,8 +273,16 @@ export default function ReportsPage() {
   const [period, setPeriod] = useState<ReportPeriod>('weekly')
   const [end, setEnd] = useState(today)
   const [region, setRegion] = useState('')
+  const [clusterId, setClusterId] = useState('')
   const { data: options } = useMosquitoFilterOptions()
-  const { data, isLoading, error } = useSurveillanceReport(period, end, region || undefined)
+  // Super admin only: everyone else sees a single cluster, so a picker there
+  // would offer one option (same rule as the dashboard and sensor-data pages).
+  const { canFilterByCluster } = useRole()
+  const { data: clustersRaw } = useClusters({ page_size: MAX_PAGE_SIZE })
+  const clusters = useMemo(() => extractItems<Cluster>(clustersRaw), [clustersRaw])
+  const { data, isLoading, error } = useSurveillanceReport(
+    period, end, region || undefined, clusterId ? Number(clusterId) : undefined,
+  )
 
   const control = 'text-sm px-3 py-1.5 rounded-lg border border-gray-300 bg-white'
 
@@ -294,6 +306,15 @@ export default function ReportsPage() {
             {period === 'weekly' ? 'Week ending (UTC)' : 'Any day in month (UTC)'}
             <input type="date" value={end} max={today()} onChange={(e) => setEnd(e.target.value)} className={control} />
           </label>
+          {canFilterByCluster && (
+            <label className="text-xs text-gray-500 flex flex-col gap-1">
+              Cluster
+              <select value={clusterId} onChange={(e) => setClusterId(e.target.value)} className={control}>
+                <option value="">All clusters</option>
+                {clusters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+          )}
           <label className="text-xs text-gray-500 flex flex-col gap-1">
             Region
             <select value={region} onChange={(e) => setRegion(e.target.value)} className={control}>
@@ -301,15 +322,18 @@ export default function ReportsPage() {
               {options?.regions.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </label>
-          <div className="flex gap-2 ml-auto">
-            <button onClick={() => window.print()} disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
-              <Printer size={15} /> Print / Save as PDF
-            </button>
-            <button onClick={() => data && downloadCsv(`surveillance_report_${data.period}_${end}`, COLUMNS, csvRows(data))}
-              disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
-              <Download size={15} /> Download CSV
-            </button>
-          </div>
+        </div>
+
+        <hr className="border-gray-200" />
+
+        <div className="flex gap-2 justify-end">
+          <button onClick={() => window.print()} disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
+            <Printer size={15} /> Print / Save as PDF
+          </button>
+          <button onClick={() => data && downloadCsv(`surveillance_report_${data.period}_${end}`, COLUMNS, csvRows(data))}
+            disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
+            <Download size={15} /> Download CSV
+          </button>
         </div>
       </div>
 

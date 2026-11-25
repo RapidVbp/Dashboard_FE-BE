@@ -60,10 +60,12 @@ export const useModelPerformance = (days: number) => {
   })
 }
 
-export const useSurveillanceReport = (period: ReportPeriod, end: string, region?: string) => {
+export const useSurveillanceReport = (
+  period: ReportPeriod, end: string, region?: string, clusterId?: number,
+) => {
   return useQuery({
-    queryKey: ["reports", "surveillance", period, end, region ?? null],
-    queryFn: () => getSurveillanceReport(period, end, region),
+    queryKey: ["reports", "surveillance", period, end, region ?? null, clusterId ?? null],
+    queryFn: () => getSurveillanceReport(period, end, region, clusterId),
     enabled: Boolean(end),
     refetchOnWindowFocus: false,
   })

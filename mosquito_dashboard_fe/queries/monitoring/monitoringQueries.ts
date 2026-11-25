@@ -268,9 +268,10 @@ export type SurveillanceReport = {
 };
 
 export async function getSurveillanceReport(
-  period: ReportPeriod, end: string, region?: string,
+  period: ReportPeriod, end: string, region?: string, clusterId?: number,
 ): Promise<SurveillanceReport> {
   const params = new URLSearchParams({ period, end });
   if (region) params.set("region", region);
+  if (clusterId) params.set("cluster_id", String(clusterId));
   return apiFetch(`/reports/surveillance?${params}`);
 }
