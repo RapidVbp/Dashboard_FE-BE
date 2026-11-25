@@ -58,6 +58,14 @@ class AuditAction(StrEnum):
     TRAP_COUNT_DELETED = "TRAP_COUNT_DELETED"
     DATA_IMPORTED = "DATA_IMPORTED"
     DATA_IMPORT_DELETED = "DATA_IMPORT_DELETED"
+    ALERT_DELETED = "ALERT_DELETED"
+    NOTIFICATION_PREFERENCES_UPDATED = "NOTIFICATION_PREFERENCES_UPDATED"
+    PUSH_SUBSCRIBED = "PUSH_SUBSCRIBED"
+    PUSH_UNSUBSCRIBED = "PUSH_UNSUBSCRIBED"
+    # One row per public-API data pull (app/api_access/public_routes.py): who
+    # exported what, which is the point of auditing a surveillance dataset.
+    # Higher volume than the rest — see AUDIT_RETENTION_DAYS cleanup.
+    API_DATA_READ = "API_DATA_READ"
 
 
 class AuditLog(Base):

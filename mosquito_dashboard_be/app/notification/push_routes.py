@@ -36,10 +36,20 @@ def create_subscription(subscription_data: PushSubscriptionCreate,
                         current_user: UserResponse = Depends(get_current_user)):
     # Upsert on endpoint: re-subscribing from the same browser refreshes keys,
     # reactivates the subscription and resets its failure count.
+    from app.audit.models import AuditAction
+    from app.audit.recorder import audit
+
     try:
-        return NotificationService(session).subscribe_push(current_user.id, subscription_data)
+        result = NotificationService(session).subscribe_push(current_user.id, subscription_data)
     except Exception as e:
         raise e
+    # The endpoint URL is a push-service address, not a secret, but the keys
+    # in subscription_data are — only the endpoint goes in the detail.
+    audit(session, AuditAction.PUSH_SUBSCRIBED,
+          actor_user_id=current_user.id, actor_email=current_user.email,
+          target_type="push_subscription", target_id=result.id,
+          detail={"endpoint": subscription_data.endpoint[:200]})
+    return result
 
 
 @router.get("/subscriptions", status_code=status.HTTP_200_OK, response_model=List[PushSubscriptionResponse])
@@ -56,7 +66,14 @@ def delete_subscription(unsubscribe_data: PushUnsubscribe,
                         session: Session = Depends(get_db),
                         current_user: UserResponse = Depends(get_current_user)):
     # Idempotent: removing an endpoint that is already gone is still a 204.
+    from app.audit.models import AuditAction
+    from app.audit.recorder import audit
+
     try:
         NotificationService(session).unsubscribe_push(current_user.id, unsubscribe_data.endpoint)
     except Exception as e:
         raise e
+    audit(session, AuditAction.PUSH_UNSUBSCRIBED,
+          actor_user_id=current_user.id, actor_email=current_user.email,
+          target_type="push_subscription",
+          detail={"endpoint": unsubscribe_data.endpoint[:200]})

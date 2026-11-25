@@ -53,8 +53,8 @@ export default function AuditLogsPage() {
           <ScrollText size={20} /> Audit Log
         </h1>
         <p className="text-sm text-gray-500 mt-1">
-          Who did what, and when — sign-ins, configuration changes, and alert-setting
-          changes. Kept for 24 months.
+          Who did what, and when — sign-ins, configuration changes, alert-setting changes
+          and every data pull through the public API. Kept for 24 months.
         </p>
       </div>
 

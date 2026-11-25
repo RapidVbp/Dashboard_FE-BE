@@ -97,6 +97,28 @@ def _resolve_key(request: Request, session: Session, raw_key: str | None) -> tup
     return UserResponse.model_validate(owner), key
 
 
+def _audit_data_read(request: Request, session: Session,
+                     principal: tuple[UserResponse, ApiKey]) -> None:
+    """One audit row per public-API data pull: who exported what, from where.
+
+    Called from the two key dependencies rather than each route, so a new
+    /api/v1 endpoint is covered the day it is added. audit() self-commits and
+    never raises, so this cannot fail or affect the response. The key's own
+    secret is a header and never appears here; the query string is recorded
+    because it IS the request (which cluster, which window, which fields).
+    """
+    from app.audit.models import AuditAction
+    from app.audit.recorder import audit
+
+    user, key = principal
+    audit(session, AuditAction.API_DATA_READ,
+          actor_user_id=user.id, actor_email=user.email,
+          target_type="api_key", target_id=key.id,
+          detail={"path": request.url.path, "query": str(request.url.query)[:500],
+                  "key_name": getattr(key, "name", None)},
+          ip=request.client.host if request.client else None)
+
+
 async def get_api_key_principal(
     request: Request,
     session: Session = Depends(get_db),
@@ -105,6 +127,7 @@ async def get_api_key_principal(
     """Auth + rate limit for the query endpoints."""
     principal = _resolve_key(request, session, x_api_key)
     check_rate_limit(principal[0].id, "data", DATA_RATE_LIMIT_PER_MIN)
+    _audit_data_read(request, session, principal)
     return principal
 
 
@@ -116,4 +139,5 @@ async def get_api_key_principal_export(
     """Auth + the much tighter export rate limit."""
     principal = _resolve_key(request, session, x_api_key)
     check_rate_limit(principal[0].id, "export", EXPORT_RATE_LIMIT_PER_MIN)
+    _audit_data_read(request, session, principal)
     return principal

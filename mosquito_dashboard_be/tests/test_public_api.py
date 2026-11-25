@@ -467,3 +467,28 @@ class TestRateLimit:
         assert client.get("/api/v1/export?dataset=devices", headers=auth(raw)).status_code == 429
         # Query bucket unaffected by the exhausted export bucket.
         assert client.get("/api/v1/devices", headers=auth(raw)).status_code == 200
+
+
+class TestDataReadAudit:
+    """Every successful public-API pull leaves an audit row; a rejected key
+    leaves none. Recorded in the key dependency, so it covers every route."""
+
+    def test_successful_read_is_audited(self, client, world, make_api_key, db_session):
+        from app.audit.models import AuditAction, AuditLog
+
+        raw, key = make_api_key(world["user"])
+        assert client.get("/api/v1/devices?page_size=5", headers=auth(raw)).status_code == 200
+
+        row = db_session.query(AuditLog).filter(
+            AuditLog.action == AuditAction.API_DATA_READ).one()
+        assert row.actor_user_id == world["user"].id
+        assert row.target_type == "api_key" and row.target_id == str(key.id)
+        assert row.detail["path"] == "/api/v1/devices"
+        assert "page_size=5" in row.detail["query"]
+
+    def test_rejected_key_is_not_audited(self, client, db_session):
+        from app.audit.models import AuditAction, AuditLog
+
+        assert client.get("/api/v1/devices", headers=auth("mk_" + "a" * 43)).status_code == 401
+        assert db_session.query(AuditLog).filter(
+            AuditLog.action == AuditAction.API_DATA_READ).count() == 0

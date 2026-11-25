@@ -91,10 +91,18 @@ def get_preferences(session: Session = Depends(get_db),
 def update_preferences(preference_data: NotificationPreferenceUpdate,
                        session: Session = Depends(get_db),
                        current_user: UserResponse = Depends(get_current_user)):
+    from app.audit.models import AuditAction
+    from app.audit.recorder import audit
+
     try:
-        return NotificationService(session).update_preferences(current_user.id, preference_data)
+        result = NotificationService(session).update_preferences(current_user.id, preference_data)
     except Exception as e:
         raise e
+    audit(session, AuditAction.NOTIFICATION_PREFERENCES_UPDATED,
+          actor_user_id=current_user.id, actor_email=current_user.email,
+          target_type="user", target_id=current_user.id,
+          detail=preference_data.model_dump(exclude_unset=True))
+    return result
 
 
 @router.get("/alert-settings", status_code=status.HTTP_200_OK)
@@ -260,7 +268,15 @@ def _set_handled(session: Session, notification_id: int, current_user: UserRespo
 @router.delete("/{notification_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_notification(notification_id: int, session: Session = Depends(get_db),
                         current_user: UserResponse = Depends(get_current_user)):
+    from app.audit.models import AuditAction
+    from app.audit.recorder import audit
+
     try:
         NotificationService(session).delete(notification_id, current_user.id)
     except Exception as e:
         raise e
+    # Only after the delete succeeded — a 404 for someone else's alert is not
+    # an action anyone took.
+    audit(session, AuditAction.ALERT_DELETED,
+          actor_user_id=current_user.id, actor_email=current_user.email,
+          target_type="notification", target_id=notification_id)

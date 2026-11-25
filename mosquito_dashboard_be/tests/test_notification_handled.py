@@ -112,3 +112,24 @@ def test_handled_filter(client, login_as, service, db_session, make_user, make_c
     assert [i["id"] for i in handled["items"]] == [first.id]
     assert unhandled["total"] == 1 and unhandled["items"][0]["id"] != first.id
     assert client.get("/notifications").json()["total"] == 3
+
+
+def test_deleting_an_alert_is_audited(client, login_as, service, db_session, make_user, make_cluster):
+    """Deleting destroys the record, so the audit row is the only trace left."""
+    cluster = make_cluster()
+    alice = make_user(cluster_id=cluster.id)
+    _alert(service, cluster.id)
+    row = _row(db_session, alice)
+
+    login_as(alice)
+    assert client.delete(f"/notifications/{row.id}").status_code == 204
+
+    entry = db_session.query(AuditLog).filter(
+        AuditLog.action == AuditAction.ALERT_DELETED).one()
+    assert entry.actor_user_id == alice.id
+    assert entry.target_id == str(row.id)
+
+    # A second delete 404s and must not add a second row.
+    client.delete(f"/notifications/{row.id}")
+    assert db_session.query(AuditLog).filter(
+        AuditLog.action == AuditAction.ALERT_DELETED).count() == 1
