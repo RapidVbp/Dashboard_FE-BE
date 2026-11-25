@@ -132,6 +132,7 @@ function UploadForm() {
   const upload = useUploadImport()
   const [kind, setKind] = useState<ImportKind>('sensor-readings')
   const [file, setFile] = useState<File | null>(null)
+  const [label, setLabel] = useState('')
   const [report, setReport] = useState<ImportReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
@@ -142,11 +143,12 @@ function UploadForm() {
     if (!file) return
     setError(null)
     setDone(null)
-    upload.mutate({ kind, file, dryRun }, {
+    upload.mutate({ kind, file, dryRun, label }, {
       onSuccess: (r) => {
         if (dryRun) return setReport(r)
         setReport(null)
         setFile(null)
+        setLabel('')
         setDone(`Imported ${r.rows_to_import} row(s). ${r.rows_skipped} already existed and were skipped; ${r.conflict_count} conflict(s).`)
       },
       onError: (err) => {
@@ -202,6 +204,22 @@ function UploadForm() {
             </>
           )}
         </label>
+        <div className="max-w-sm">
+          <label htmlFor="import-label" className="block text-sm text-gray-700">
+            Name this import <span className="text-gray-400">(optional)</span>
+          </label>
+          <input
+            id="import-label"
+            type="text"
+            value={label}
+            maxLength={120}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="e.g. Kumasi traps, Aug–Sep"
+            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-primary/40"
+          />
+          <p className="mt-1 text-xs text-gray-500">Shown in Past imports, so you can tell this batch apart later.</p>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-gray-600">Download a template with example rows:</span>
           {KIND_OPTIONS.map((o) => (
@@ -270,6 +288,7 @@ function PastImports() {
           <tr>
             <th className={th}>Imported</th>
             <th className={th}>Type</th>
+            <th className={th}>Name</th>
             <th className={th}>File</th>
             <th className={th}>Rows added</th>
             <th className={th}>Duplicates skipped</th>
@@ -281,6 +300,7 @@ function PastImports() {
             <tr key={b.id}>
               <td className={td}>{formatTimestamp(b.created_at)}</td>
               <td className={td}>{KIND_LABELS[b.kind]}</td>
+              <td className={td}>{b.label ?? <span className="text-gray-400">Unnamed</span>}</td>
               <td className={td}>{b.filename ?? '—'}</td>
               <td className={td}>{b.rows_imported}</td>
               <td className={td}>{b.rows_skipped}</td>

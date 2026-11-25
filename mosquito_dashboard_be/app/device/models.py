@@ -175,6 +175,9 @@ class DataImport(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     kind: Mapped[str] = mapped_column(String(20))  # "sensor-readings" | "mosquito-events"
     filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # What the importer called this batch, typed at upload. Optional and only
+    # ever shown back to a human — nothing keys off it.
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     # The single cluster every row's device belongs to — the batch's scope for
     # cluster admins. NULL = rows span clusters (super admin only). No FK:
     # an audit-ish record must not block deleting a cluster.

@@ -47,6 +47,8 @@ export type DataImport = {
   id: number
   kind: ImportKind
   filename: string | null
+  /** What the importer called this batch; null for batches imported before labels existed. */
+  label: string | null
   cluster_id: number | null
   rows_total: number
   rows_imported: number
@@ -63,8 +65,9 @@ export const useImports = () =>
 export const useUploadImport = () => {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ kind, file, dryRun }: { kind: ImportKind; file: File; dryRun: boolean }): Promise<ImportReport> => {
+    mutationFn: ({ kind, file, dryRun, label }: { kind: ImportKind; file: File; dryRun: boolean; label?: string }): Promise<ImportReport> => {
       const params = new URLSearchParams({ dry_run: String(dryRun), filename: file.name })
+      if (label?.trim()) params.set("label", label.trim())
       // Raw CSV body, not multipart (the backend has no multipart parser).
       return apiFetch(`/imports/${kind}?${params}`, {
         method: "POST", body: file, headers: { "Content-Type": "text/csv" },

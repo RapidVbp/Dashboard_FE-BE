@@ -618,3 +618,25 @@ def test_ingested_impossible_values_export_and_reimport(client, as_user, world, 
     assert sorted({r.species for r in db_session.query(MosquitoIndividualReading)}, key=str) == [
         "=Aedes sp.", None]
     assert {r.sex for r in db_session.query(MosquitoIndividualReading)} == {"female", ""}
+
+
+def test_label_is_stored_trimmed_and_returned(client, as_user, world, db_session):
+    """The label is the importer's own name for the batch: optional, trimmed,
+    capped at the column width, and NULL (not "") when left blank."""
+    as_user(world["admin"])
+    client.post("/imports/sensor-readings",
+                params={"filename": "f.csv", "label": "  Kumasi traps Aug-Sep  "},
+                content=sensor_csv((world["d1"], "2026-03-01T12:00:00Z", "1", "True")).encode(),
+                headers={"Content-Type": "text/csv"})
+    batch = db_session.query(DataImport).one()
+    assert batch.label == "Kumasi traps Aug-Sep"
+    assert client.get("/imports").json()[0]["label"] == "Kumasi traps Aug-Sep"
+
+    # Blank and absent both mean "unnamed", never an empty string.
+    post(client, "sensor-readings", sensor_csv((world["d1"], "2026-03-02T12:00:00Z", "2", "True")))
+    assert db_session.query(DataImport).order_by(DataImport.id.desc()).first().label is None
+
+    client.post("/imports/sensor-readings", params={"filename": "f.csv", "label": "   "},
+                content=sensor_csv((world["d1"], "2026-03-03T12:00:00Z", "3", "True")).encode(),
+                headers={"Content-Type": "text/csv"})
+    assert db_session.query(DataImport).order_by(DataImport.id.desc()).first().label is None

@@ -364,10 +364,11 @@ def validate(session: Session, user: UserResponse, kind: str, body: bytes) -> tu
 # ── Write ────────────────────────────────────────────────────────────────────
 
 def _write(session: Session, user: UserResponse, kind: str, filename: Optional[str],
-           report: dict, rows: list) -> DataImport:
+           report: dict, rows: list, label: Optional[str] = None) -> DataImport:
     clusters = {d.cluster_id for d, _ in rows}
     batch = DataImport(
         kind=kind, filename=(filename or None) and filename[:255],
+        label=(label or None) and label.strip()[:120] or None,
         cluster_id=clusters.pop() if len(clusters) == 1 else None,
         rows_total=report["rows_total"], rows_imported=len(rows),
         rows_skipped=report["rows_skipped"], imported_by_user_id=user.id,
@@ -414,7 +415,7 @@ def _add_to_count(session: Session, device_id: int, n: int) -> None:
 
 
 def _run_import(kind: str, body: bytes, dry_run: bool, filename: Optional[str],
-                session: Session, user: UserResponse) -> dict:
+                session: Session, user: UserResponse, label: Optional[str] = None) -> dict:
     if not dry_run and session.get_bind().dialect.name == "postgresql":
         # Serialise real imports: held from the duplicate check through the
         # insert, released by the commit/rollback, so two concurrent imports
@@ -426,10 +427,11 @@ def _run_import(kind: str, body: bytes, dry_run: bool, filename: Optional[str],
     if report["error_count"]:
         # All-or-nothing: one bad row and nothing is written.
         raise HTTPException(422, report | {"message": f"{report['error_count']} row(s) failed validation; nothing was imported"})
-    batch = _write(session, user, kind, filename, report, rows)
+    batch = _write(session, user, kind, filename, report, rows, label)
     audit(session, AuditAction.DATA_IMPORTED, actor_user_id=user.id, actor_email=user.email,
           target_type="data_import", target_id=batch.id,
-          detail={"kind": kind, "filename": batch.filename, "rows_imported": batch.rows_imported,
+          detail={"kind": kind, "filename": batch.filename, "label": batch.label,
+                  "rows_imported": batch.rows_imported,
                   "rows_skipped": batch.rows_skipped})
     return report | {"dry_run": False, "imported": True, "batch_id": batch.id}
 
@@ -442,10 +444,12 @@ def import_sensor_readings(
     body: bytes = _CSV_BODY,
     dry_run: bool = Query(default=False, description="Validate and report only; write nothing"),
     filename: Optional[str] = Query(default=None, max_length=255),
+    label: Optional[str] = Query(default=None, max_length=120,
+                                 description="What to call this batch in the imports list"),
     session: Session = Depends(get_db),
     user: UserResponse = Depends(require_admin),
 ):
-    return _run_import(SENSOR, body, dry_run, filename, session, user)
+    return _run_import(SENSOR, body, dry_run, filename, session, user, label)
 
 
 @router.post("/mosquito-events")
@@ -453,10 +457,12 @@ def import_mosquito_events(
     body: bytes = _CSV_BODY,
     dry_run: bool = Query(default=False, description="Validate and report only; write nothing"),
     filename: Optional[str] = Query(default=None, max_length=255),
+    label: Optional[str] = Query(default=None, max_length=120,
+                                 description="What to call this batch in the imports list"),
     session: Session = Depends(get_db),
     user: UserResponse = Depends(require_admin),
 ):
-    return _run_import(MOSQUITO, body, dry_run, filename, session, user)
+    return _run_import(MOSQUITO, body, dry_run, filename, session, user, label)
 
 
 # ── Batches ──────────────────────────────────────────────────────────────────
@@ -465,6 +471,7 @@ class DataImportResponse(BaseModel):
     id: int
     kind: str
     filename: Optional[str] = None
+    label: Optional[str] = None
     cluster_id: Optional[int] = None
     rows_total: int
     rows_imported: int
