@@ -1,6 +1,6 @@
 'use client'
 import React, { useState } from 'react'
-import { AlertTriangle, Bug, CheckCircle2, ChevronDown, Download, FileText, FileUp, Thermometer, Upload } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, Download, FileText, FileUp, Upload } from 'lucide-react'
 import Skeleton from 'react-loading-skeleton'
 import { formatTimestamp } from '@/lib/date'
 import { downloadCsv } from '@/lib/csv'
@@ -14,9 +14,9 @@ const KIND_LABELS: Record<ImportKind, string> = {
   'mosquito-events': 'Mosquito events',
 }
 
-const KIND_OPTIONS: { kind: ImportKind; icon: React.ReactNode; hint: string }[] = [
-  { kind: 'sensor-readings', icon: <Thermometer size={20} />, hint: 'Temperature, humidity, pressure, battery' },
-  { kind: 'mosquito-events', icon: <Bug size={20} />, hint: 'Detections: genus, species, sex, confidence' },
+const KIND_OPTIONS: { kind: ImportKind; hint: string }[] = [
+  { kind: 'sensor-readings', hint: 'Temperature, humidity, pressure, battery' },
+  { kind: 'mosquito-events', hint: 'Detections: genus, species, sex, confidence' },
 ]
 
 const th = 'px-4 py-2 text-left text-xs font-semibold text-gray-500 whitespace-nowrap'
@@ -165,22 +165,20 @@ function UploadForm() {
   return (
     <div className="flex flex-col gap-6 border border-gray-200 rounded-lg p-4 sm:p-6">
       <Step n={1} title="What are you importing?">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {KIND_OPTIONS.map((o) => {
-            const on = o.kind === kind
-            return (
-              <label key={o.kind}
-                className={`flex items-start gap-3 rounded-lg border p-4 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-primary/40 ${on ? 'border-primary bg-primary/5' : 'border-gray-200 hover:border-gray-300'}`}>
-                <input type="radio" name="kind" className="sr-only" checked={on}
-                  onChange={() => { setKind(o.kind); reset() }} />
-                <span className={on ? 'text-primary' : 'text-gray-400'}>{o.icon}</span>
-                <span>
-                  <span className="block text-sm font-medium text-gray-900">{KIND_LABELS[o.kind]}</span>
-                  <span className="block text-xs text-gray-500">{o.hint}</span>
-                </span>
-              </label>
-            )
-          })}
+        <div className="max-w-sm">
+          <select
+            value={kind}
+            onChange={(e) => { setKind(e.target.value as ImportKind); reset() }}
+            aria-label="What are you importing?"
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary focus:ring-2 focus:ring-primary/40"
+          >
+            {KIND_OPTIONS.map((o) => (
+              <option key={o.kind} value={o.kind}>{KIND_LABELS[o.kind]}</option>
+            ))}
+          </select>
+          <p className="mt-1.5 text-xs text-gray-500">
+            {KIND_OPTIONS.find((o) => o.kind === kind)?.hint}
+          </p>
         </div>
       </Step>
 
