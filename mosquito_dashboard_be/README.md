@@ -134,11 +134,17 @@ belong to the same user.
    Without them the Drive copies cannot be read, and nobody can recover them.
 4. Test: `/path/to/mosquito_dashboard_be/deploy/backup.sh`, then
    `ls -l /var/backups/mosquito` and `rclone ls mosquito-backup:`.
-5. Schedule it nightly at 02:00. Run `crontab -e` and add:
+5. Schedule it nightly at 02:00:
 
+   ```bash
+   /path/to/mosquito_dashboard_be/deploy/install-backup-cron.sh
    ```
-   0 2 * * * /path/to/mosquito_dashboard_be/deploy/backup.sh >> /var/log/mosquito-backup.log 2>&1
-   ```
+
+   It checks rclone is configured, writes the cron line with absolute paths,
+   and creates `/var/log/mosquito-backup.log`. Re-running it replaces that one
+   line and leaves the rest of the crontab alone, so it is safe to run again
+   after a redeploy or to change the hour (`HOUR=3 deploy/install-backup-cron.sh`).
+   `--dry-run` prints the crontab it would install without touching anything.
 
 Check `/var/log/mosquito-backup.log` after the first night: every run ends with
 a `copied to mosquito-backup:` line. Retention and paths can be changed with
@@ -147,8 +153,12 @@ variables at the top of the script.
 
 A failed run only writes to that log, so nobody notices on their own. To be
 alerted, create a free check at [healthchecks.io](https://healthchecks.io)
-(period 1 day, grace 2 hours) and put its URL in the cron line:
-`0 2 * * * HEALTHCHECK_URL=https://hc-ping.com/<uuid> /path/to/.../deploy/backup.sh >> ...`.
+(period 1 day, grace 2 hours) and pass its URL when scheduling:
+
+```bash
+HEALTHCHECK_URL=https://hc-ping.com/<uuid> deploy/install-backup-cron.sh
+```
+
 The script pings it only after a fully successful run; if a night is missed,
 healthchecks.io emails you.
 
