@@ -268,7 +268,7 @@ export default function ImportsPage() {
           </p>
         </div>
         <Link href="/imports/history"
-          className="flex items-center gap-2 shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+          className="flex items-center gap-2 shrink-0 rounded-lg bg-primary px-3 py-1.5 text-sm text-white hover:bg-primary/90 transition-colors">
           <History size={16} /> Past imports
         </Link>
       </div>

@@ -6,9 +6,9 @@ import name from '../../public/images/name.png'
 import Image from 'next/image'
 import profile from '../../public/images/profile.png'
 import {
-  Activity, ClipboardCheck, House, Map, ChartNoAxesCombined, Satellite, CirclePile,
+  Activity, House, Map, ChartNoAxesCombined, Satellite,
   UserRoundPlus, ShieldUser, ChevronDown, ChevronRight,
-  EllipsisVertical, FileBarChart, FileUp, FlaskConical, Gauge, KeyRound, LogIn, LogOut, Settings, Thermometer, User, X
+  EllipsisVertical, FileBarChart, Gauge, KeyRound, LogIn, LogOut, Settings, User, X
 } from 'lucide-react'
 import Link from 'next/link'
 import { useCurrentUser } from '@/hooks/authentication'
@@ -17,11 +17,17 @@ import { useAuthStore } from '@/store/authStore'
 import { useUiStore } from '@/store/uiStore'
 import { useRouter } from 'next/navigation'
 
+interface SubItem {
+  label: string;
+  href: string;
+  roles?: Array<'SUPER_ADMIN' | 'ADMIN' | 'USER'>;
+}
+
 interface NavItem {
   label: string;
   icon: React.ReactNode;
   href: string;
-  subItems?: { label: string; href: string }[];
+  subItems?: SubItem[];
   // Which roles may see this item. Omitted = every authenticated user.
   roles?: Array<'SUPER_ADMIN' | 'ADMIN' | 'USER'>;
   // Also visible in anonymous guest mode. Guests see ONLY these items.
@@ -41,16 +47,15 @@ const navItems: NavItem[] = [
     href: '/map',
   },
   {
-    label: 'Historical Data',
+    label: 'Data',
     icon: <ChartNoAxesCombined size={19} />,
     href: '/historical-data',
     guest: true,
-  },
-  {
-    label: 'Sensor Data',
-    icon: <Thermometer size={19} />,
-    href: '/sensor-data',
-    guest: true,
+    subItems: [
+      { label: 'Historical Data', href: '/historical-data' },
+      { label: 'Sensor Data', href: '/sensor-data' },
+      { label: 'Data Quality', href: '/data-quality', roles: ['SUPER_ADMIN', 'ADMIN'] },
+    ],
   },
   {
     label: 'Devices',
@@ -59,17 +64,13 @@ const navItems: NavItem[] = [
     guest: true,
   },
   {
-    // Manual trap counts vs AI. Every signed-in role; guests never see it.
-    label: 'Trap Counts',
-    icon: <FlaskConical size={19} />,
-    href: '/trap-counts',
-  },
-  {
-    // Measured confidence + manual-count agreement. No roles array: every
-    // signed-in role (USER/ADMIN/SUPER_ADMIN); guests never see it.
-    label: 'Model Performance',
+    label: 'Model Analytics',
     icon: <Gauge size={19} />,
     href: '/model-performance',
+    subItems: [
+      { label: 'Model Performance', href: '/model-performance' },
+      { label: 'Trap Counts', href: '/trap-counts' },
+    ],
   },
   {
     // Weekly/monthly surveillance report. Every signed-in role; guests never see it.
@@ -78,30 +79,15 @@ const navItems: NavItem[] = [
     href: '/reports',
   },
   {
-    label: 'Device Clusters',
-    icon: <CirclePile size={19} />,
-    href: '/device-clusters',
-    roles: ['SUPER_ADMIN'],
-  },
-  {
-    // Cluster admins see their own cluster's devices; super admins see all.
-    label: 'Data Quality',
-    icon: <ClipboardCheck size={19} />,
-    href: '/data-quality',
-    roles: ['SUPER_ADMIN', 'ADMIN'],
-  },
-  {
-    // CSV batch import (same columns as the API export). Admins: own cluster.
-    label: 'Import Data',
-    icon: <FileUp size={19} />,
-    href: '/imports',
-    roles: ['SUPER_ADMIN', 'ADMIN'],
-  },
-  {
-    label: 'Users',
+    label: 'Administration',
     icon: <UserRoundPlus size={19} />,
     href: '/users',
     roles: ['SUPER_ADMIN', 'ADMIN'],
+    subItems: [
+      { label: 'Users', href: '/users' },
+      { label: 'Import Data', href: '/imports' },
+      { label: 'Device Clusters', href: '/device-clusters', roles: ['SUPER_ADMIN'] },
+    ],
   },
   {
     label: 'Approvals',
@@ -273,16 +259,20 @@ function Sidebar() {
 
               {/* Sub items */}
               {hasSubItems && (
-                <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isDropdownOpen ? 'max-h-40 opacity-100' : 'max-h-0 opacity-0'}`}>
-                  {item.subItems?.map((sub) => {
+                <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isDropdownOpen ? 'max-h-60 opacity-100' : 'max-h-0 opacity-0'}`}>
+                  {item.subItems?.filter((sub) => {
+                    if (!sub.roles) return true
+                    if (isGuest) return false
+                    return role !== undefined && role !== 'GUEST' && sub.roles.includes(role)
+                  }).map((sub) => {
                     const isSubActive = pathname === sub.href
                     return (
                       <Link
                         key={sub.label}
                         href={sub.href}
                         className={`flex items-center gap-4 w-full pl-16 pr-7 py-2 my-0.5 transition-all duration-300 text-sm
-                          ${isSubActive 
-                            ? 'text-white font-medium bg-white/10' 
+                          ${isSubActive
+                            ? 'text-white font-medium bg-white/10'
                             : 'text-white/60 hover:text-white hover:bg-white/5'}`}
                       >
                         {sub.label}

@@ -20,17 +20,26 @@ function actionMeta(action: string): { label: string; className: string } {
 
 function detailSummary(entry: AuditLogEntry): string {
   const parts: string[] = []
-  if (entry.target_type) parts.push(`${entry.target_type} ${entry.target_id ?? ''}`.trim())
   if (entry.detail) {
     const d = entry.detail as Record<string, unknown>
+    if (typeof d.email === 'string') parts.push(d.email)
     if (typeof d.reason === 'string') parts.push(`reason: ${d.reason}`)
+    if (typeof d.kind === 'string') parts.push(d.kind)
+    if (typeof d.label === 'string') parts.push(d.label)
+    if (typeof d.rows_imported === 'number') parts.push(`${d.rows_imported} rows`)
+    if (typeof d.endpoint === 'string') parts.push(d.endpoint)
+    if (typeof d.method === 'string') parts.push(d.method)
+    if (typeof d.scope === 'string') parts.push(`scope: ${d.scope}`)
+    if (typeof d.key_prefix === 'string') parts.push(`key: ${d.key_prefix}…`)
+    if (typeof d.enabled === 'boolean') parts.push(d.enabled ? 'enabled' : 'disabled')
     if (d.changed && typeof d.changed === 'object')
       parts.push(`changed: ${Object.keys(d.changed as object).join(', ')}`)
     if (Array.isArray(d.fields)) parts.push(`fields: ${(d.fields as string[]).join(', ')}`)
-    if (typeof d.email === 'string') parts.push(d.email)
     if (d.changes && typeof d.changes === 'object')
       parts.push(Object.entries(d.changes as Record<string, unknown>)
         .map(([k, v]) => `${k}=${v}`).join(', '))
+    if (typeof d.count === 'number') parts.push(`${d.count} records`)
+    if (typeof d.decision === 'string') parts.push(d.decision)
   }
   return parts.join(' · ')
 }
@@ -89,6 +98,8 @@ export default function AuditLogsPage() {
                 <th className="px-4 py-3">When</th>
                 <th className="px-4 py-3">Actor</th>
                 <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">IP Address</th>
+                <th className="px-4 py-3">Target</th>
                 <th className="px-4 py-3">Details</th>
               </tr>
             </thead>
@@ -108,6 +119,14 @@ export default function AuditLogsPage() {
                       <span className={`text-xs font-semibold rounded px-2 py-0.5 capitalize ${meta.className}`}>
                         {meta.label}
                       </span>
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap text-gray-500 font-mono text-xs">
+                      {entry.ip ?? <span className="text-gray-300">—</span>}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap text-gray-600 text-xs">
+                      {entry.target_type
+                        ? <span>{entry.target_type}{entry.target_id ? ` #${entry.target_id}` : ''}</span>
+                        : <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-4 py-2.5 text-gray-600">{detailSummary(entry)}</td>
                   </tr>
