@@ -8,12 +8,13 @@ or an empty list, never 0-filled or estimated.
 
 Periods (naive UTC, half-open [start, end)):
   * weekly  = the 7 days ending on `end` (inclusive); previous = the 7 before.
-  * monthly = the calendar month containing `end`; previous = the calendar
-    month before. A month still in progress is reported as far as it goes
-    (`period_complete` = false), so compare it with care.
+  * monthly = the month ending on `end` (inclusive), e.g. 26 Oct – 25 Nov;
+    previous = the month before that, ending the day before this one starts.
   * custom  = [`start`, `end`] inclusive of both days; previous = the window
     of the same length immediately before it, so a 10-day report compares
     against the 10 days before it.
+A period whose last day is today is reported up to now (`period_complete` =
+false) and has no change figure.
 
 Scope: visible_cluster_ids (own cluster + public; super admin all), narrowed
 by optional cluster_id / region. Non-guest users only. Alerts and data quality
@@ -21,6 +22,7 @@ are management views and follow data_quality.report_scope instead: own cluster
 only (every non-super role, USER included), super admin all — public clusters'
 alerts/silences are never shown to outsiders.
 """
+from calendar import monthrange
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from typing import Literal, Optional
@@ -170,11 +172,12 @@ def period_bounds(period: Period, end: date, start: Optional[date] = None) -> tu
         if start > end:
             raise HTTPException(status_code=422, detail="start cannot be after end")
         return datetime.combine(start, time()), datetime.combine(end + timedelta(days=1), time())
+    stop = datetime.combine(end + timedelta(days=1), time())
     if period == "weekly":
-        stop = datetime.combine(end + timedelta(days=1), time())
         return stop - timedelta(days=7), stop
-    first = datetime(end.year, end.month, 1)
-    return first, datetime(end.year + end.month // 12, end.month % 12 + 1, 1)
+    year, month = (stop.year, stop.month - 1) if stop.month > 1 else (stop.year - 1, 12)
+    # A shorter previous month has no 29th–31st: clamp to its last day.
+    return stop.replace(year=year, month=month, day=min(stop.day, monthrange(year, month)[1])), stop
 
 
 def previous_bounds(period: Period, start: datetime,
@@ -321,7 +324,7 @@ def _manual_vs_ai(session: Session, ids: list[int], start: datetime, stop: datet
 @router.get("/surveillance", response_model=SurveillanceReport)
 def surveillance_report(
     period: Period = Query(default="weekly"),
-    end: Optional[date] = Query(default=None, description="Last day of a weekly report / any day of the month / last day of a custom range (UTC). Default today."),
+    end: Optional[date] = Query(default=None, description="Last day of the report (UTC). Default today."),
     start_date: Optional[date] = Query(default=None, alias="start",
                                        description="First day of a custom range (UTC). Required when period=custom, ignored otherwise."),
     cluster_id: Optional[int] = Query(default=None),

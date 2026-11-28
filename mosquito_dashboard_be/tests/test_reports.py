@@ -82,8 +82,13 @@ def _get(client, **params):
 
 def test_period_bounds():
     assert period_bounds("weekly", END) == (datetime(2026, 3, 5), datetime(2026, 3, 12))
-    assert period_bounds("monthly", END) == (datetime(2026, 3, 1), datetime(2026, 4, 1))
+    # A month back from the end day, not the calendar month containing it.
+    assert period_bounds("monthly", END) == (datetime(2026, 2, 12), datetime(2026, 3, 12))
     assert period_bounds("monthly", date(2025, 12, 31)) == (datetime(2025, 12, 1), datetime(2026, 1, 1))
+    assert period_bounds("monthly", date(2026, 1, 10)) == (datetime(2025, 12, 11), datetime(2026, 1, 11))
+    # No 31 Feb: clamped, leap year included.
+    assert period_bounds("monthly", date(2026, 3, 30)) == (datetime(2026, 2, 28), datetime(2026, 3, 31))
+    assert period_bounds("monthly", date(2028, 3, 30)) == (datetime(2028, 2, 29), datetime(2028, 3, 31))
 
 
 def test_custom_period_bounds_and_previous_window():
@@ -172,16 +177,18 @@ def test_zero_previous_gives_null_pct(client, as_user, world, db_session):
     assert (s["detections"], s["previous_detections"], s["change"], s["change_pct"]) == (1, 0, 1, None)
 
 
-def test_monthly_compares_previous_calendar_month(client, as_user, world, db_session):
-    _event(db_session, world["d1"], datetime(2026, 3, 31, 23), count=3)
-    _event(db_session, world["d1"], datetime(2026, 2, 1), count=6)
-    _event(db_session, world["d1"], datetime(2026, 4, 1), count=100)
+def test_monthly_compares_the_month_before(client, as_user, world, db_session):
+    _event(db_session, world["d1"], datetime(2026, 2, 12), count=1)          # first instant in
+    _event(db_session, world["d1"], datetime(2026, 3, 11, 23), count=2)
+    _event(db_session, world["d1"], datetime(2026, 2, 11, 23), count=6)      # previous month
+    _event(db_session, world["d1"], datetime(2026, 3, 12), count=100)        # after
+    _event(db_session, world["d1"], datetime(2026, 1, 11, 23), count=100)    # before both
     as_user(world["user"])
     body = _get(client, period="monthly")
-    assert body["previous_start"] == "2026-02-01T00:00:00" and body["previous_end"] == "2026-03-01T00:00:00"
+    assert body["previous_start"] == "2026-01-12T00:00:00" and body["previous_end"] == "2026-02-12T00:00:00"
     s = body["summary"]
     assert (s["detections"], s["previous_detections"], s["change_pct"]) == (3, 6, -50.0)
-    assert len(body["detections"]["daily"]) == 31
+    assert len(body["detections"]["daily"]) == 28
 
 
 def test_scope_and_filters(client, as_user, world, db_session):

@@ -257,20 +257,22 @@ function UploadForm() {
 export default function ImportsPage() {
   return (
     <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-6">
-      <div>
-        <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-          <FileUp size={20} /> Import Data
-        </h1>
-        <p className="text-sm text-gray-500 mt-1 max-w-3xl">
-          Add past sensor readings or mosquito events from a CSV file. Imported data never sends alerts or
-          changes whether a device shows as online.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+            <FileUp size={20} /> Import Data
+          </h1>
+          <p className="text-sm text-gray-500 mt-1 max-w-3xl">
+            Add past sensor readings or mosquito events from a CSV file. Imported data never sends alerts or
+            changes whether a device shows as online.
+          </p>
+        </div>
+        <Link href="/imports/history"
+          className="flex items-center gap-2 shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+          <History size={16} /> Past imports
+        </Link>
       </div>
       <UploadForm />
-      <Link href="/imports/history"
-        className="flex items-center gap-1.5 text-sm text-primary hover:underline w-fit">
-        <History size={16} /> Past imports
-      </Link>
     </div>
   )
 }

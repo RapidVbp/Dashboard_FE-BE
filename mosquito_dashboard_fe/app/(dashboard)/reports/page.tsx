@@ -155,7 +155,7 @@ function Report({ r }: { r: SurveillanceReport }) {
   const change = nothingMeasured
     ? `No device reported in this period or in the previous one (${day(r.previous_start)} – ${lastDay(r.previous_end)}), so there is nothing to compare.`
     : s.change === null
-      ? `Comparison available once the period ends. Previous period: ${prev}.`
+      ? `No comparison while the period includes today, which is still in progress. Previous period: ${prev}.`
       : s.change_pct === null
         ? `${sign(s.change)}${s.change.toLocaleString()} vs ${prev}; no % change (previous period had 0).`
         : `${sign(s.change)}${s.change.toLocaleString()} (${sign(s.change_pct)}${s.change_pct}%) vs ${prev}.`
@@ -174,7 +174,7 @@ function Report({ r }: { r: SurveillanceReport }) {
           estimated or filled in. Previous period: {day(r.previous_start)} – {lastDay(r.previous_end)}.
         </p>
         {!r.period_complete && (
-          <p className="text-xs text-amber-700">This period is still in progress; figures cover it up to now.</p>
+          <p className="text-xs text-amber-700">Today is still in progress; figures cover it up to now.</p>
         )}
       </header>
 
@@ -283,8 +283,10 @@ function Report({ r }: { r: SurveillanceReport }) {
 
 export default function ReportsPage() {
   const [period, setPeriod] = useState<ReportPeriod>('weekly')
-  const [end, setEnd] = useState(today)
+  const [rangeEnd, setRangeEnd] = useState(today)
   const [start, setStart] = useState('')
+  // Week and month always run back from today; only a date range picks its end.
+  const end = period === 'custom' ? rangeEnd : today()
   const [region, setRegion] = useState('')
   const [clusterId, setClusterId] = useState('')
   const { data: options } = useMosquitoFilterOptions()
@@ -307,28 +309,26 @@ export default function ReportsPage() {
           <FileBarChart size={20} /> Reports
         </h1>
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex gap-2">
-            {PERIODS.map(([p, label]) => (
-              <button key={p} onClick={() => setPeriod(p)}
-                className={`text-sm px-3 py-1.5 rounded-lg border ${period === p
-                  ? 'bg-gray-900 text-white border-gray-900' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}`}>
-                {label}
-              </button>
-            ))}
-          </div>
-          {period === 'custom' && (
-            <label className="text-xs text-gray-500 flex flex-col gap-1">
-              From (UTC)
-              <input type="date" value={start} max={end || today()}
-                onChange={(e) => setStart(e.target.value)} className={control} />
-            </label>
-          )}
           <label className="text-xs text-gray-500 flex flex-col gap-1">
-            {period === 'weekly' ? 'Week ending (UTC)'
-              : period === 'monthly' ? 'Any day in month (UTC)' : 'To (UTC)'}
-            <input type="date" value={end} max={today()} min={period === 'custom' ? start || undefined : undefined}
-              onChange={(e) => setEnd(e.target.value)} className={control} />
+            Period
+            <select value={period} onChange={(e) => setPeriod(e.target.value as ReportPeriod)} className={control}>
+              {PERIODS.map(([p, label]) => <option key={p} value={p}>{label}</option>)}
+            </select>
           </label>
+          {period === 'custom' && (
+            <>
+              <label className="text-xs text-gray-500 flex flex-col gap-1">
+                From (UTC)
+                <input type="date" value={start} max={rangeEnd || today()}
+                  onChange={(e) => setStart(e.target.value)} className={control} />
+              </label>
+              <label className="text-xs text-gray-500 flex flex-col gap-1">
+                To (UTC)
+                <input type="date" value={rangeEnd} max={today()} min={start || undefined}
+                  onChange={(e) => setRangeEnd(e.target.value)} className={control} />
+              </label>
+            </>
+          )}
           {canFilterByCluster && (
             <label className="text-xs text-gray-500 flex flex-col gap-1">
               Cluster
@@ -360,8 +360,8 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {!end || (period === 'custom' && !start) ? (
-        <Empty text={period === 'custom' ? 'Choose a start and end date.' : 'Choose a date.'} />
+      {period === 'custom' && !(start && rangeEnd) ? (
+        <Empty text="Choose a start and end date." />
       ) : isLoading ? (
         <Skeleton count={6} height={48} className="mb-2" />
       ) : error || !data ? (
