@@ -55,7 +55,8 @@ Read from the environment or a `.env` file in the repo root. Never commit
 
 | Name | Purpose |
 |---|---|
-| `DATABASE_URL` | SQLAlchemy URL of the PostgreSQL database (also used by Alembic) |
+| `POSTGRES_PASSWORD` | Password for the `mosquito` database role. Compose refuses to start without it, and builds both the database's password and `DATABASE_URL` from it |
+| `DATABASE_URL` | SQLAlchemy URL of the PostgreSQL database (also used by Alembic). Compose overrides this; set it yourself only when running without Docker |
 | `JWT_SECRET_KEY` | Secret for signing access/refresh tokens |
 | `JWT_ALGORITHM` | JWT signing algorithm (e.g. `HS256`) |
 | `JWT_EXPIRATION_TIME` | Required by `Settings` (integer); not currently read elsewhere |
@@ -106,6 +107,28 @@ uv run alembic revision --autogenerate -m "describe change"  # create
 ```
 
 The Docker image applies `alembic upgrade head` on every container start.
+
+## Rotating the database password
+
+`POSTGRES_PASSWORD` only initialises a *new* data volume. On an existing
+database, changing it in `.env` does nothing until the role itself is altered,
+and the API will then fail to connect with the old one. Do both, in this
+order, as root on the server:
+
+```bash
+cd /path/to/mosquito_dashboard_be
+deploy/backup.sh                                     # take a backup first
+NEW=$(openssl rand -base64 24 | tr -d '/+=')         # no URL-unsafe characters
+docker compose exec -T db psql -U mosquito -d mosquito_dashboard \
+  -c "ALTER USER mosquito WITH PASSWORD '$NEW';"
+printf 'POSTGRES_PASSWORD=%s\n' "$NEW" >> .env       # remove any earlier line first
+docker compose up -d                                 # recreates api with the new URL
+docker compose logs --tail 20 api                    # confirm it connected
+```
+
+Store the new value in the password manager. `deploy/backup.sh` keeps working
+throughout: it runs `pg_dump` inside the container over the local socket and
+never uses the password.
 
 ## Backups
 
