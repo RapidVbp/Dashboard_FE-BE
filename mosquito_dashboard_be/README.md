@@ -3,7 +3,7 @@
 REST API and MQTT ingester for the Mosquito Surveillance Dashboard. Field
 traps publish environmental sensor readings and mosquito detections over MQTT;
 this service stores them in PostgreSQL and serves them to the dashboard
-frontend ([mosquito_dashboard_fe](https://github.com/Ackahkelvin45/mosquito_dashboard_fe))
+frontend ([mosquito_dashboard_fe](../mosquito_dashboard_fe))
 and to external consumers through a read-only, API-key-protected public API.
 
 ## Stack

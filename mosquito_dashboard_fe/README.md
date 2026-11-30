@@ -3,7 +3,7 @@
 Web dashboard for the Mosquito Surveillance Dashboard: maps, sensor readings,
 mosquito detections, devices and clusters, reports, notifications, users and
 system health. All data comes from the backend API
-([mosquito_dashboard_be](https://github.com/Ackahkelvin45/mosquito_dashboard_be)).
+([mosquito_dashboard_be](../mosquito_dashboard_be)).
 
 ## Stack
 
