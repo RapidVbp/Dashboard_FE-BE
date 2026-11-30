@@ -122,22 +122,57 @@ deploy/backup.sh                                     # take a backup first
 NEW=$(openssl rand -base64 24 | tr -d '/+=')         # no URL-unsafe characters
 docker compose exec -T db psql -U mosquito -d mosquito_dashboard \
   -c "ALTER USER mosquito WITH PASSWORD '$NEW';"
-printf 'POSTGRES_PASSWORD=%s\n' "$NEW" >> .env       # remove any earlier line first
+sed -i '/^POSTGRES_PASSWORD=/d' .env                  # delete the old line: appending
+printf 'POSTGRES_PASSWORD=%s\n' "$NEW" >> .env       # alone leaves it in the file
 docker compose up -d                                 # recreates api with the new URL
 docker compose logs --tail 20 api                    # confirm it connected
 ```
+
+The `sed` matters. Compose reads the *last* `POSTGRES_PASSWORD` line, so merely
+appending works — and silently keeps the old password in `.env`, where the
+nightly config archive then copies it offsite every night from now on.
 
 Store the new value in the password manager. `deploy/backup.sh` keeps working
 throughout: it runs `pg_dump` inside the container over the local socket and
 never uses the password.
 
+If you are rotating because a secret *leaked*, changing it is not enough: the
+old value stays readable in the config archives for `KEEP_REMOTE_DAYS` (30) on
+Drive and `KEEP_LOCAL_DAYS` (14) locally. Prune those too, or accept that the
+exposure window is the retention period rather than the moment of rotation.
+
 ## Backups
 
 `deploy/backup.sh` makes a gzipped `pg_dump` of the production database and
 keeps two copies: one on the server in `/var/backups/mosquito` (14 days) and
-one in Google Drive, encrypted, through rclone (30 days). Run everything below
-as root on the server (`sudo -i`): cron, Docker and the rclone config must all
-belong to the same user.
+one in Google Drive, encrypted, through rclone (30 days).
+
+Each run also writes `mosquito-config_<date>.tar.gz` beside the dump, on the
+same schedule and with the same retention. A dump restores the data; this
+restores the stack's ability to run. It holds `.env` and
+`mosquitto/config/passwd` (both untracked, and unrecoverable if the server is
+lost), `mosquitto/config/acl` (tracked, included because the server's copy can
+diverge) and root's crontab.
+
+It does **not** hold `rclone.conf`: that is what decrypts these archives, so
+shipping it inside one would be circular. It lives in the password manager
+(setup step 3). Treat that entry as root-equivalent for this system — it is the
+crypt keys plus write access to the backup destination.
+
+Be clear about what the archive is worth to an attacker. The dump alone holds
+emails and password hashes; the config archive holds `JWT_SECRET_KEY`,
+`RESEND_API_KEY`, `POSTGRES_PASSWORD` and the MQTT credentials in usable form.
+Excluding `rclone.conf` protects someone who obtains an archive, not someone
+who obtains the passphrase — and the latter now gets a working credential set
+rather than just data. That is an accepted trade for being able to rebuild.
+
+If a run prints a `WARNING: ... missing` line, one of the two required secrets
+is gone from the server. It still writes the archive with whatever remains,
+names it `...PARTIAL.tar.gz` so it can never be mistaken for a good one, sends
+a `/fail` ping and exits non-zero.
+
+Run everything below as root on the server (`sudo -i`): cron, Docker and the
+rclone config must all belong to the same user.
 
 ### One-time setup
 
@@ -170,8 +205,11 @@ belong to the same user.
    after a redeploy or to change the hour (`HOUR=3 deploy/install-backup-cron.sh`).
    `--dry-run` prints the crontab it would install without touching anything.
 
-Check `/var/log/mosquito-backup.log` after the first night: every run ends with
-a `copied to mosquito-backup:` line. Retention and paths can be changed with
+Check `/var/log/mosquito-backup.log` after the first night. A good run ends with
+a `copied to mosquito-backup:` line and nothing after it. That line is not on
+its own proof of success — an incomplete run prints it too, then a
+`config backup incomplete` line. Absence of any `WARNING`/`incomplete` line is
+the actual marker. Retention and paths can be changed with
 the `KEEP_LOCAL_DAYS`, `KEEP_REMOTE_DAYS`, `BACKUP_DIR` and `RCLONE_REMOTE`
 variables at the top of the script.
 
@@ -221,6 +259,47 @@ gunzip -c "$FILE" | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 --singl
 docker compose start api
 )
 ```
+
+### Restoring the config archive
+
+Needed when rebuilding the stack on a new server, where the repo is a fresh
+checkout and `.env` and `mosquitto/config/passwd` do not exist. Unpack it over
+the checkout *before* the first `docker compose up`, then restore the database
+as above.
+
+On a new server `/var/backups/mosquito` is empty — the backups are in Drive, and
+reaching them needs rclone rebuilt from the password manager first. That is the
+one step this whole arrangement depends on, and it only ever runs on the worst
+day, so it is spelled out here rather than cross-referenced:
+
+```bash
+curl https://rclone.org/install.sh | bash              # 1. rclone
+rclone config file                                     # 2. path it expects
+# Paste the stored `rclone config show mosquito-backup` output (setup step 3)
+# into that file, including the [mosquito-backup] header and both passwords,
+# plus the [gdrive] section it depends on.
+rclone ls mosquito-backup:                             # 3. names and sizes
+```
+
+A name ending `.PARTIAL.tar.gz` was written with a secret already missing. Take
+the newest archive without it.
+
+```bash
+cd /path/to/mosquito_dashboard_be
+rclone copy mosquito-backup:mosquito-config_2026-11-24_0200.tar.gz /tmp/
+CFG=/tmp/mosquito-config_2026-11-24_0200.tar.gz   # or a local path if the server lived
+tar tzf "$CFG"                     # look before you overwrite anything
+tar xzf "$CFG" --exclude crontab.root   # .env, passwd and acl land in place
+tar xzf "$CFG" -C /tmp crontab.root     # the crontab is for reading, not piping blindly
+```
+
+`mosquitto.conf` is not in the archive — it is tracked, so the checkout already
+has it. Run as root so `tar` restores the archived modes: `.env` and `passwd`
+come back `0600` rather than whatever the umask would have given them.
+
+Check `/tmp/crontab.root` and reinstall the backup line with
+`deploy/install-backup-cron.sh` rather than `crontab /tmp/crontab.root`: the
+old crontab may reference paths that no longer exist on the new server.
 
 ## API documentation
 
