@@ -4,6 +4,10 @@ name: Backend CI
 # in mosquito_dashboard_be/.github/workflows/ after the two repos merged, where
 # GitHub ignored it, so nothing ran between 2026-11-25 and 2026-11-30.
 on:
+  # Lets you re-run CI without pushing, and gives a way to verify the
+  # workflow after a force-push, when GitHub cannot compute a changed-file
+  # list and skips path-filtered runs.
+  workflow_dispatch:
   push:
     paths:
       - "mosquito_dashboard_be/**"

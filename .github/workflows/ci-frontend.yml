@@ -3,6 +3,10 @@ name: Frontend CI
 # See ci-backend.yml: workflows only run from .github/workflows/ at the repo
 # root, not from a subdirectory's own .github/.
 on:
+  # Lets you re-run CI without pushing, and gives a way to verify the
+  # workflow after a force-push, when GitHub cannot compute a changed-file
+  # list and skips path-filtered runs.
+  workflow_dispatch:
   push:
     paths:
       - "mosquito_dashboard_fe/**"
