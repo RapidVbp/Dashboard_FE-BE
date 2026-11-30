@@ -244,19 +244,39 @@ before deploying a config that references it:
 cd /path/to/mosquito_dashboard_be
 MQTT_PW=$(openssl rand -base64 24 | tr -d '/+=')
 docker compose exec -T mosquitto mosquitto_passwd -c -b /mosquitto/config/passwd api "$MQTT_PW"
+chown 1883:1883 mosquitto/config/passwd    # the uid mosquitto runs as
+chmod 640 mosquitto/config/passwd
+chmod o+x mosquitto/config                 # see below — without this it cannot
+                                           # reach the file and refuses to start
 printf 'MQTT_USERNAME=api\nMQTT_PASSWORD=%s\n' "$MQTT_PW" >> .env
-docker compose up -d                       # restarts mosquitto and the api
+docker compose up -d --force-recreate mosquitto   # a plain restart re-reads
+                                                  # nothing: the config is a mount
 docker compose logs --tail 20 api          # must show "Connected to MQTT broker"
 ```
+
+`chmod o+x` on the *directory* is the part that is easy to miss. The broker
+runs as uid 1883, which usually owns neither the checkout nor its group, so
+without the execute bit it cannot traverse into `mosquitto/config` to open a
+file it does own — and mosquitto exits with
+`Error: Unable to open pwfile`, taking ingestion down with it. `o+x` grants
+traversal, not listing; `passwd` stays `0640` and readable only by the broker.
+If it fails to start, `docker logs <container>` names the file; comment out
+`password_file` and `acl_file` and recreate to restore service while you fix it.
 
 Store `MQTT_PW` in the password manager. Then verify both halves of the rule:
 
 ```bash
-# anonymous subscribe must FAIL (connection refused / not authorised)
-docker compose exec -T mosquitto mosquitto_sub -h localhost -t 'mosquito_dashboard/#' -C 1 -W 5
-# anonymous publish must still SUCCEED — this is what the devices do
-docker compose exec -T mosquitto mosquitto_pub -h localhost -t mosquito_dashboard/test-uuid/sensor_data -m '{}'
+docker compose exec -T mosquitto sh -c \
+ 'mosquitto_sub -h localhost -t "mosquito_dashboard/#" -C 1 -W 5 > /tmp/o 2>&1 & sleep 1; \
+  mosquitto_pub -h localhost -t mosquito_dashboard/acl-test/sensor_data -m LEAK; wait; cat /tmp/o'
 ```
+
+`Timed out` is the pass: the publish was accepted (what devices do) and the
+anonymous subscriber never received it. `LEAK` means the ACL is not in force.
+
+Don't test the subscribe on its own — mosquitto grants a wildcard subscription
+and filters per message on delivery, so a bare `mosquitto_sub` prints
+`Granted QoS 0` and times out whether or not the ACL is working.
 
 If a device stops reporting after this change, it is publishing to a topic the
 ACL does not list — check `docker compose logs mosquitto` for denied topics
