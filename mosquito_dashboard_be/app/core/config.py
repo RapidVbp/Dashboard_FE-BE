@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     TOPIC_SENSOR_DATA: str
     TOPIC_MOSQUITO_COUNT: str
     MQTT_CLIENT_ID: str
+    # Broker credentials. Empty = connect anonymously, which is how this ran
+    # before the broker required a password to subscribe. Both must be set
+    # once mosquitto.conf has a password_file, or the API connects as an
+    # anonymous client and the ACL denies every subscription.
+    MQTT_USERNAME: str = ""
+    MQTT_PASSWORD: str = ""
     CORS_ORIGINS: str = "http://localhost:3000,https://mosquitosurveillancedashboard.website"
     # Log every SQL statement — set SQL_ECHO=true in .env when debugging locally.
     SQL_ECHO: bool = False

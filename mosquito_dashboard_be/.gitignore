@@ -11,3 +11,5 @@ wheels/
 .env
 .env.test
 venv/
+# Mosquitto password hashes — created on the server, never committed
+mosquitto/config/passwd

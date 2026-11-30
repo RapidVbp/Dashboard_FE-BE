@@ -33,6 +33,10 @@ CLIENT_ID = settings.MQTT_CLIENT_ID
 mqtt_config = MQTTConfig(
     host=BROKER,
     port=PORT,
+    # None, not "": gmqtt sends an empty username otherwise, which a broker
+    # with a password_file rejects outright.
+    username=settings.MQTT_USERNAME or None,
+    password=settings.MQTT_PASSWORD or None,
     reconnect_retries=-1,
     reconnect_delay=5,
 )

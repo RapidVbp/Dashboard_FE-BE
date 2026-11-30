@@ -1,0 +1,17 @@
+# Mosquitto ACL. Topics listed before the first "user" line apply to
+# anonymous clients.
+
+# Field devices, until their firmware carries credentials: publish only.
+# "write" is publish; no "read" line means every subscription is denied, so an
+# anonymous client cannot listen to other devices or to the whole tree.
+topic write mosquito_dashboard/+/sensor_data
+topic write mosquito_dashboard/+/mosquito_data
+topic write mosquito_dashboard/+/sensor_data_test
+topic write mosquito_dashboard/+/mosquito_data_test
+# docker-compose's healthcheck publishes here with no credentials.
+topic write healthcheck
+
+# The API ingester. Needs read to subscribe to every device's topics.
+user api
+topic readwrite mosquito_dashboard/#
+topic readwrite healthcheck

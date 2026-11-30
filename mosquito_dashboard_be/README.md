@@ -73,6 +73,7 @@ Read from the environment or a `.env` file in the repo root. Never commit
 
 | Name | Purpose |
 |---|---|
+| `MQTT_USERNAME`, `MQTT_PASSWORD` | Broker credentials. Empty = connect anonymously; both must be set once the broker has a `password_file`, or the ACL denies every subscription. See "MQTT broker access" |
 | `CORS_ORIGINS` | Comma-separated allowed origins (default includes `http://localhost:3000`) |
 | `SQL_ECHO` | Log every SQL statement |
 | `JWT_ACCESS_TOKEN_EXPIRE_SECONDS` | Access token lifetime (default 1800) |
@@ -226,6 +227,44 @@ docker compose start api
 - Interactive Swagger UI: `http://localhost:8000/docs` (FastAPI default)
 - Public data API (API-key access, `/api/v1/...`): [docs/public_api.md](docs/public_api.md)
 - Notification system: [docs/notifications/README.md](docs/notifications/README.md)
+
+## MQTT broker access
+
+The broker listens on 1883 and still accepts anonymous connections, because
+the field devices have no credentials in their firmware. `mosquitto/config/acl`
+makes anonymous access **publish-only**: a device can send its own readings,
+but no anonymous client can subscribe, so nobody can connect from the internet
+and harvest the network's data. The API subscribes, so it needs a real account.
+
+`mosquitto/config/passwd` holds a password hash and is gitignored — create it
+on the server. **Mosquitto will not start if the file is missing**, so do this
+before deploying a config that references it:
+
+```bash
+cd /path/to/mosquito_dashboard_be
+MQTT_PW=$(openssl rand -base64 24 | tr -d '/+=')
+docker compose exec -T mosquitto mosquitto_passwd -c -b /mosquitto/config/passwd api "$MQTT_PW"
+printf 'MQTT_USERNAME=api\nMQTT_PASSWORD=%s\n' "$MQTT_PW" >> .env
+docker compose up -d                       # restarts mosquitto and the api
+docker compose logs --tail 20 api          # must show "Connected to MQTT broker"
+```
+
+Store `MQTT_PW` in the password manager. Then verify both halves of the rule:
+
+```bash
+# anonymous subscribe must FAIL (connection refused / not authorised)
+docker compose exec -T mosquitto mosquitto_sub -h localhost -t 'mosquito_dashboard/#' -C 1 -W 5
+# anonymous publish must still SUCCEED — this is what the devices do
+docker compose exec -T mosquitto mosquitto_pub -h localhost -t mosquito_dashboard/test-uuid/sensor_data -m '{}'
+```
+
+If a device stops reporting after this change, it is publishing to a topic the
+ACL does not list — check `docker compose logs mosquitto` for denied topics
+rather than reverting blind.
+
+**What this does not fix:** anyone can still publish *as* a device, since
+publishing needs no credentials. Closing that means per-device usernames and
+TLS, which is a firmware rollout across the fleet, not a config change.
 
 ## MQTT topics
 
