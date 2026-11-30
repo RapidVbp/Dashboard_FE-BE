@@ -1,8 +1,21 @@
-name: CI
+name: Backend CI
 
+# Workflows are only read from .github/workflows/ at the REPO ROOT. This lived
+# in mosquito_dashboard_be/.github/workflows/ after the two repos merged, where
+# GitHub ignored it, so nothing ran between 2026-11-25 and 2026-11-30.
 on:
   push:
+    paths:
+      - "mosquito_dashboard_be/**"
+      - ".github/workflows/ci-backend.yml"
   pull_request:
+    paths:
+      - "mosquito_dashboard_be/**"
+      - ".github/workflows/ci-backend.yml"
+
+defaults:
+  run:
+    working-directory: mosquito_dashboard_be
 
 jobs:
   test:
@@ -27,6 +40,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13" # same as the Dockerfile (python:3.13-slim)
+          # `defaults.run` does not apply to `uses:` steps, so the lockfile it
+          # caches on has to be named explicitly.
+          cache-dependency-glob: "mosquito_dashboard_be/uv.lock"
       - name: Install dependencies (incl. dev group)
         run: uv sync --frozen
       - name: Run tests

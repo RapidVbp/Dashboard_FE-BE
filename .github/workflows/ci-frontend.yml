@@ -1,8 +1,20 @@
-name: CI
+name: Frontend CI
 
+# See ci-backend.yml: workflows only run from .github/workflows/ at the repo
+# root, not from a subdirectory's own .github/.
 on:
   push:
+    paths:
+      - "mosquito_dashboard_fe/**"
+      - ".github/workflows/ci-frontend.yml"
   pull_request:
+    paths:
+      - "mosquito_dashboard_fe/**"
+      - ".github/workflows/ci-frontend.yml"
+
+defaults:
+  run:
+    working-directory: mosquito_dashboard_fe
 
 jobs:
   build:
@@ -17,6 +29,9 @@ jobs:
         with:
           node-version: "20" # same as the Dockerfile (node:20-alpine)
           cache: npm
+          # `defaults.run` does not apply to `uses:` steps: without this the
+          # cache looks for a lockfile at the repo root and the step fails.
+          cache-dependency-path: mosquito_dashboard_fe/package-lock.json
       - run: npm ci
       # next-env.d.ts is gitignored; typegen creates it (and route types) so tsc can resolve image imports.
       - run: npx next typegen

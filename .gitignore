@@ -5,7 +5,10 @@
 # root is local working material (specs, lesson decks, diagrams, todo notes).
 /*
 !/.gitignore
+!/.github/
 !/LICENSE
 !/README.md
+!/CONTRIBUTING.md
+!/SECURITY.md
 !/mosquito_dashboard_be/
 !/mosquito_dashboard_fe/
