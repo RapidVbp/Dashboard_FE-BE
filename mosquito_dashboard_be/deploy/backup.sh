@@ -74,6 +74,12 @@ done
 cfg="$BACKUP_DIR/mosquito-config_$stamp${incomplete:+.PARTIAL}.tar.gz"
 # ${paths[@]+...}: an empty array under `set -u` aborts on bash < 4.4 (a dev Mac
 # ships 3.2); production is bash 5, but this costs one token.
+# Never add -h/--dereference here. mosquitto/config is bind-mounted writable
+# into a container reachable on 0.0.0.0:1883, so a symlink planted as passwd
+# would pull /root/.config/rclone/rclone.conf — the key to every offsite
+# backup — into the archive it exists to protect. Without -h, tar stores the
+# link, not the target, and the archive still restores fine either way: the
+# failure is silent.
 tar czf "$tmpcfg" ${paths[@]+"${paths[@]}"} -C "$work" crontab.root   # umask 077 + mktemp: tar truncates, keeps 0600
 mv "$tmpcfg" "$cfg"
 echo "$(date "+%F %T") saved $cfg ($(du -h "$cfg" | cut -f1))"
