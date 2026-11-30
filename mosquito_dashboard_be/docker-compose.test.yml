@@ -12,12 +12,17 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: mosquito
-      POSTGRES_PASSWORD: ***REMOVED***
+      # Throwaway stack, loopback-only, holds no real data: a fixed fake value
+      # is fine here and keeps `up` a one-liner. Do not copy this into
+      # docker-compose.yml, which takes POSTGRES_PASSWORD from .env.
+      POSTGRES_PASSWORD: test-only-not-a-secret
       POSTGRES_DB: mosquito_dashboard_test
     volumes:
       - postgres_data_test:/var/lib/postgresql/data
     ports:
-      - "5433:5432"
+      # 127.0.0.1, not 0.0.0.0: this ran published to the internet with a
+      # password that was in git. Test data is still a database on your server.
+      - "127.0.0.1:5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mosquito -d mosquito_dashboard_test"]
       interval: 5s
@@ -45,7 +50,7 @@ services:
     env_file:
       - .env.test
     environment:
-      DATABASE_URL: postgresql://mosquito:***REMOVED***@db:5432/mosquito_dashboard_test
+      DATABASE_URL: postgresql://mosquito:test-only-not-a-secret@db:5432/mosquito_dashboard_test
       MQTT_BROKER: mosquitto
       MQTT_PORT: 1883
     depends_on:
