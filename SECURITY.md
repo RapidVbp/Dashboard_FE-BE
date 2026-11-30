@@ -36,11 +36,6 @@ readings — but a spoofed reading is possible for anyone who can reach the
 broker. Fixing it properly means per-device credentials and TLS, which is a
 firmware rollout rather than a config change.
 
-**An old database password is in the git history.** It was committed early in
-the project, has since been rotated, and the database is no longer reachable
-from outside the server. The history was deliberately left intact rather than
-rewritten.
-
 ## What this project does not hold
 
 No payment data and no clinical records. The database holds mosquito counts,
