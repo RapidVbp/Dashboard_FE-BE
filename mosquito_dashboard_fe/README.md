@@ -99,4 +99,8 @@ The backend must allow this app's origin in its `CORS_ORIGINS` setting.
 
 ## Licence
 
-To be decided.
+MIT — see [LICENSE](../LICENSE) at the repository root. That covers this
+project's own code; dependencies keep their own licences. Note that
+`react-leaflet` (the map) is Hippocratic-2.1, not an OSI-approved licence: it
+permits use only under its ethical-use terms, so anyone redistributing this
+app is bound by them regardless of the MIT grant above.

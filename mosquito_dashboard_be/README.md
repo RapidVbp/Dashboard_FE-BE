@@ -229,4 +229,4 @@ frontend's origin must be listed in `CORS_ORIGINS`.
 
 ## Licence
 
-To be decided.
+MIT — see [LICENSE](../LICENSE) at the repository root.

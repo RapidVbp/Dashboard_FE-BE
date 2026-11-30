@@ -1,8 +1,10 @@
 [project]
 name = "mosquito-dashboard-be"
 version = "0.1.0"
-description = "Add your description here"
+description = "REST API and MQTT ingester for the Mosquito Surveillance Dashboard"
 readme = "README.md"
+license = "MIT"
+license-files = ["../LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.18.4",
