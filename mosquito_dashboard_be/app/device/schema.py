@@ -1,10 +1,33 @@
-from pydantic import BaseModel, EmailStr,Field,field_validator,ConfigDict,computed_field
+from pydantic import BaseModel, EmailStr,Field,field_validator,ConfigDict,computed_field,model_serializer
 from typing import Union,Optional
 from datetime import datetime, timezone, timedelta
 import os
 import uuid
 from app.authentication.schema import UserResponse
 from utils.trap_status import parse_trap_status
+from utils.guest_context import guest_request
+
+
+class HidesDeviceUuidFromGuests(BaseModel):
+    """Drops `device_uuid` from the serialized body on anonymous requests.
+
+    device_uuid is what authenticates an MQTT publish, so it is staff-only;
+    the dashboard's own pages need it, so the field stays on the model and is
+    removed at serialization time instead of being deleted outright.
+
+    Inherit this on EVERY response model that carries device_uuid. Doing it
+    here rather than per-endpoint means a new public read endpoint is covered
+    the moment it reuses one of these models — there is no branch to forget.
+    The key is popped, not set to null, so a guest body contains neither the
+    value nor the field name. An authenticated body is untouched.
+    """
+
+    @model_serializer(mode="wrap")
+    def _hide_device_uuid_from_guests(self, handler):
+        data = handler(self)
+        if guest_request() and isinstance(data, dict):
+            data.pop("device_uuid", None)
+        return data
 
 
 # Staleness window for the STATUS CHARTS only (sampling trap state over time).
@@ -38,7 +61,7 @@ def is_online(last_sensor_data_at: Optional[datetime]) -> bool:
 
  
 
-class DeviceBase(BaseModel):
+class DeviceBase(HidesDeviceUuidFromGuests):
     name: str = Field(...,min_length=2, max_length=100, description="Name of the device")
     # Position and its derived labels are optional: the device fills them in
     # from its own readings, and reverse geocoding derives region/community.
@@ -184,7 +207,7 @@ class ExclusionRequest(BaseModel):
         return v
 
 
-class SensorReadingWithDeviceResponse(SensorDataResponse):
+class SensorReadingWithDeviceResponse(SensorDataResponse, HidesDeviceUuidFromGuests):
     """A sensor reading plus its device identity — the fleet-wide Sensor Data page rows."""
     device_uuid: Optional[str] = None
     device_name: Optional[str] = None
@@ -216,7 +239,7 @@ class DeviceResponse(DeviceBase):
 
 
 
-class UnregisteredSightingResponse(BaseModel):
+class UnregisteredSightingResponse(HidesDeviceUuidFromGuests):
     """A UUID publishing MQTT data with no registered device behind it."""
     device_uuid: str
     first_seen: datetime
@@ -282,7 +305,7 @@ class MosquitoEventPayload(BaseModel):
 
 
 
-class MosquitoIndividualResponse(MosquitoIndividualPayload):
+class MosquitoIndividualResponse(MosquitoIndividualPayload, HidesDeviceUuidFromGuests):
     id: int = Field(..., description="ID of the individual mosquito reading")
     batch_id: int = Field(..., description="ID of the mosquito event batch this reading belongs to")
     device_uuid: Optional[str] = None
@@ -294,7 +317,7 @@ class MosquitoIndividualResponse(MosquitoIndividualPayload):
     model_config = ConfigDict(from_attributes=True)
 
 
-class MosquitoEventResponse(BaseModel):
+class MosquitoEventResponse(HidesDeviceUuidFromGuests):
     id: int = Field(..., description="ID of the mosquito event batch")
     device_id: int = Field(..., description="ID of the device")
     timestamp: datetime = Field(..., description="When the event batch was recorded")

@@ -303,3 +303,82 @@ class TestClusterFilterCannotEscapeScope:
         # No filter at all -> a super admin still sees the whole fleet ("All").
         res = client.get("/devices/sensor-readings").json()
         assert res["total"] == 2
+
+
+class TestGuestNeverSeesDeviceUuid:
+    """device_uuid is the de facto shared secret for MQTT ingestion.
+
+    Anonymous publishes are accepted on
+    `mosquito_dashboard/<device_uuid>/sensor_data`, so a uuid is enough to
+    write readings attributed to a real trap. Staff legitimately see it (the
+    dashboard shows it on ~10 pages), guests must not — see
+    utils/guest_context.py.
+    """
+
+    @pytest.fixture
+    def public_world(self, make_cluster, make_device, make_event, db_session):
+        """A public cluster with a device, an event and a sensor reading."""
+        # Name deliberately shares no characters with the uuid prefix: the
+        # search assertions below must prove the uuid clause is gone, not that
+        # some other column happened not to match.
+        device = make_device(make_cluster(public=True), name="Trap North")
+        make_event(device)
+        db_session.add(SensorDeviceReading(device_id=device.id,
+                                           timestamp=datetime.utcnow()))
+        db_session.commit()
+        return device
+
+    GUEST_READABLE = ["/devices", "/mosquito", "/devices/sensor-readings"]
+
+    @pytest.mark.parametrize("path", GUEST_READABLE)
+    def test_guest_body_has_neither_the_field_nor_the_value(self, client,
+                                                            public_world, path):
+        response = client.get(path)
+        assert response.status_code == 200
+        body = response.text
+        # Non-vacuous: the rows really are there, so the assertions below are
+        # about redaction and not about an empty page.
+        assert response.json()["total"] == 1, body
+        assert response.json()["items"], body
+        assert "device_uuid" not in body
+        assert public_world.device_uuid not in body
+
+    @pytest.mark.parametrize("path", GUEST_READABLE)
+    def test_authenticated_user_still_sees_device_uuid(self, client, login_as,
+                                                       make_user, public_world, path):
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.json()["items"][0]["device_uuid"] == public_world.device_uuid
+
+    @pytest.mark.parametrize("path", GUEST_READABLE)
+    def test_guest_request_does_not_redact_the_next_authenticated_one(
+        self, client, login_as, make_user, public_world, path
+    ):
+        """The guest flag is per-request: it must not bleed across requests."""
+        assert "device_uuid" not in client.get(path).text
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        assert client.get(path).json()["items"][0]["device_uuid"] == public_world.device_uuid
+
+    def test_guest_search_by_uuid_is_not_an_enumeration_oracle(self, client,
+                                                               public_world):
+        uuid_value = public_world.device_uuid
+        # Whole uuid, and the prefix walk that makes a substring search an
+        # oracle: neither may confirm anything.
+        for term in (uuid_value, uuid_value[:4]):
+            for path in ("/devices", "/mosquito", "/devices/sensor-readings"):
+                res = client.get(path, params={"search": term})
+                assert res.status_code == 200
+                assert res.json()["total"] == 0, (path, term, res.text)
+        # The device is findable by its name, so total 0 above is the uuid
+        # clause being dropped, not the search being broken for guests.
+        assert client.get("/devices", params={"search": public_world.name}).json()["total"] == 1
+
+    def test_staff_can_still_search_by_uuid(self, client, login_as, make_user,
+                                            public_world):
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        uuid_value = public_world.device_uuid
+        assert client.get("/devices", params={"search": uuid_value}).json()["total"] == 1
+        assert client.get("/mosquito", params={"search": uuid_value}).json()["total"] == 1
+        assert client.get("/devices/sensor-readings",
+                          params={"search": uuid_value}).json()["total"] == 1

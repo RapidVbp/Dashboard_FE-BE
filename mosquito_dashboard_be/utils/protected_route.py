@@ -10,6 +10,7 @@ from app.service.user_service import UserService
 from app.core.database import get_db
 from app.authentication.schema import UserResponse
 from app.exceptions.exceptions import UnauthorizedException
+from utils.guest_context import mark_guest_request
 
 
 AUTH_HEADER_TYPE = "Bearer"
@@ -81,7 +82,16 @@ async def get_current_user(
     if int(payload.get("ver", 0)) != int(user_row.token_version or 0):
         raise UnauthorizedException()
 
-    return UserResponse.model_validate(user_row)
+    user = UserResponse.model_validate(user_row)
+    # Mark here too, not just in get_current_user_or_guest: every require_*
+    # gate composes through this function, so after this line EVERY http route
+    # sets the guest flag explicitly instead of relying on its default. The
+    # default is "not a guest", i.e. show the uuid — fail-open — so a future
+    # auth dependency that forgot to mark would leak silently. Non-HTTP callers
+    # (MQTT ingest, CSV import, CLI scripts) never run this and keep the full
+    # value, which is why the default stays False rather than flipping.
+    mark_guest_request(user)
+    return user
 
 
 async def get_current_user_or_guest(
@@ -99,7 +109,15 @@ async def get_current_user_or_guest(
     require_roles, which reject anonymous callers outright.
     """
     if not authorization:
-        return guest_user()
-    return await get_current_user(session=session, authorization=authorization)
+        guest = guest_user()
+        # The ONE place a guest principal is minted, so the ONE place the
+        # per-request guest flag is set. Everything downstream that must hide
+        # device_uuid reads utils.guest_context.guest_request() — see that
+        # module for why the redaction lives there and not in each endpoint.
+        mark_guest_request(guest)
+        return guest
+    user = await get_current_user(session=session, authorization=authorization)
+    mark_guest_request(user)
+    return user
 
 

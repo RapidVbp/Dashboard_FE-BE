@@ -63,10 +63,6 @@ def managed_cluster_ids(user: UserResponse) -> Optional[set[int]]:
     return {user.cluster_id} if user.cluster_id is not None else set()
 
 
-def is_guest(user: UserResponse) -> bool:
-    return user.role == UserRole.GUEST
-
-
 def visible_cluster_ids(session: Session, user: UserResponse) -> Optional[set[int]]:
     """Cluster ids the user may see.
 

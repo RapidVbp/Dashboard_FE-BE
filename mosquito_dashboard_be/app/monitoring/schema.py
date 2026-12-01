@@ -2,6 +2,10 @@ from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+# Admin-only today, but carrying device_uuid: inheriting the mixin keeps the
+# invariant "every schema with the field redacts it for guests" true, so
+# relaxing one of these to a public dependency later cannot leak.
+from app.device.schema import HidesDeviceUuidFromGuests
 
 
 class SilentDevice(BaseModel):
@@ -36,7 +40,7 @@ class TrafficBucket(BaseModel):
     test_count: int = Field(0, description="Test-mode messages of either type")
 
 
-class MqttErrorResponse(BaseModel):
+class MqttErrorResponse(HidesDeviceUuidFromGuests):
     id: int
     occurred_at: datetime
     error_type: str
@@ -47,7 +51,7 @@ class MqttErrorResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class DataQualityDevice(BaseModel):
+class DataQualityDevice(HidesDeviceUuidFromGuests):
     """Per-device data-quality figures over the report window (live rows only).
 
     Counts are null when there is nothing to count them over — a device with
@@ -118,7 +122,7 @@ class HealthFault(BaseModel):
     detail: str
 
 
-class DeviceHealth(BaseModel):
+class DeviceHealth(HidesDeviceUuidFromGuests):
     """One device's current health. Null = not reported, never a guess."""
     id: int
     device_uuid: Optional[str] = None

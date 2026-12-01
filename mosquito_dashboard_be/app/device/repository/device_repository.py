@@ -11,6 +11,22 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from utils.time_range import to_utc_naive
 from app.service.device_location_service import apply_reported_position
+from utils.guest_context import guest_request
+
+
+def _uuid_search_clauses(like: str) -> list:
+    """The `device_uuid` leg of a free-text search — empty for guests.
+
+    An ilike over device_uuid is an enumeration oracle: `search=a` plus paging
+    walks uuid prefixes, and device_uuid is what authenticates an MQTT publish
+    (see utils/guest_context.py). Staff keep searching by uuid.
+
+    Returns a list so callers splat it into or_(): one import, three call
+    sites, no way to half-apply it.
+    """
+    if guest_request():
+        return []
+    return [func.coalesce(Device.device_uuid, "").ilike(like)]
 
 
 def _as_filter_list(value) -> List[str]:
@@ -141,7 +157,7 @@ class DeviceRepository(BaseRepository[Device]):
                     Device.name.ilike(like),
                     func.coalesce(Device.region, "").ilike(like),
                     func.coalesce(Device.community, "").ilike(like),
-                    func.coalesce(Device.device_uuid, "").ilike(like),
+                    *_uuid_search_clauses(like),
                 )
             )
         if region:
@@ -383,7 +399,7 @@ class DeviceRepository(BaseRepository[Device]):
                 like = f"%{token}%"
                 query = query.filter(
                     or_(
-                        func.coalesce(Device.device_uuid, "").ilike(like),
+                        *_uuid_search_clauses(like),
                         func.coalesce(MosquitoIndividualReading.species, "").ilike(like),
                         func.coalesce(MosquitoIndividualReading.genus, "").ilike(like),
                         func.coalesce(MosquitoIndividualReading.age_group, "").ilike(like),
@@ -479,7 +495,7 @@ class DeviceRepository(BaseRepository[Device]):
             like = f"%{search}%"
             q = q.filter(or_(
                 Device.name.ilike(like),
-                Device.device_uuid.ilike(like),
+                *_uuid_search_clauses(like),
                 Device.region.ilike(like),
             ))
         if region:
