@@ -173,7 +173,7 @@ def handle_sensor_data(db, device: Device, data: dict, is_test: bool = False):
     Handles sensor_data topic payload (see MQTT_Schema_Reference.pdf):
     {
         "timestamp": 1786270740,
-        "sensor_id": "AI4PEP_6825DD44B768",
+        "sensor_id": "AI4PEP_EXAMPLE000001",
         "temp_internal": 29.4,
         "temp_external": 27.8,
         "humidity_internal": 45.8,
@@ -302,7 +302,7 @@ def handle_mosquito_event(db, device: Device, data: dict, is_test: bool = False)
     Handles mosquito_data topic payload (see MQTT_Schema_Reference.pdf):
     {
         "timestamp": 1786270740,
-        "sensor_id": "AI4PEP_6825DD44B768",
+        "sensor_id": "AI4PEP_EXAMPLE000001",
         "mosquito_data": [
             {
                 "detection_timestamp": 1786270680,

@@ -621,7 +621,7 @@ filtering at read time). Standard `Page[T]` envelope.
   "notification_type": "LOW_BATTERY",
   "severity": "WARNING",              // INFO | SUCCESS | WARNING | CRITICAL
   "category": "SENSOR",
-  "payload": { "voltage": 3.12, "device_uuid": "ESP32_007" },  // nullable
+  "payload": { "voltage": 3.12, "device_uuid": "EXAMPLE_TRAP_07" },  // nullable
   "icon": "battery-low",              // lucide icon hint, nullable
   "action_url": "/devices/7",         // FE route to open on click, nullable
   "cluster_id": 2,                    // nullable

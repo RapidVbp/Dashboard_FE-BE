@@ -41,7 +41,7 @@ def _types(db_session):
 def _sensor_payload(**overrides):
     payload = {
         "timestamp": "2026-07-30T10:00:00",
-        "sensor_id": "ESP32_001",
+        "sensor_id": "EXAMPLE_TRAP_01",
         "temp_internal": 26.5,
         "temp_external": 30.2,
         "humidity_internal": 60,
@@ -66,7 +66,7 @@ def _mosquito_payload(**reading_overrides):
     reading.update(reading_overrides)
     return {
         "timestamp": "2026-07-30T10:00:00",
-        "sensor_id": "ESP32_001",
+        "sensor_id": "EXAMPLE_TRAP_01",
         "mosquito_data": [reading],
     }
 
@@ -502,7 +502,7 @@ class TestUnregisteredDeviceRecovery:
         from app.device.schema import DeviceCreate
         from app.service.device_service import DeviceService
 
-        uuid_ = "AI4PEP_083AF28F1930"
+        uuid_ = "AI4PEP_EXAMPLE000002"
 
         # Firmware publishes every few seconds — one alert, not one per message.
         for _ in range(5):
@@ -564,7 +564,7 @@ class TestSchemaReferenceConformance:
     SENSOR_WIRE = {
         "timestamp": 1786270740,
         "local_time": "2026-08-09 18:19:00",   # convenience only — ignored
-        "sensor_id": "AI4PEP_6825DD44B768",
+        "sensor_id": "AI4PEP_EXAMPLE000001",
         "device_label": "Philippine_Trap_2",   # informational — ignored
         "latitude": 14.2582913,
         "longitude": 121.0678318,
@@ -584,7 +584,7 @@ class TestSchemaReferenceConformance:
     MOSQUITO_WIRE = {
         "timestamp": 1786270740,
         "local_time": "2026-08-09 18:19:00",
-        "sensor_id": "AI4PEP_6825DD44B768",
+        "sensor_id": "AI4PEP_EXAMPLE000001",
         "device_label": "Philippine_Trap_2",
         "mosquito_data": [
             {
@@ -704,12 +704,12 @@ class TestSchemaReferenceConformance:
         """Full dispatch with the PDF's real topic shape and sensor_id-style UUID."""
         monkeypatch.setattr(mqtt_client, "SessionLocal", TestingSessionLocal)
         from app.device.models import Device as DeviceModel
-        device = DeviceModel(device_uuid="AI4PEP_6825DD44B768", name="Philippine_Trap_2")
+        device = DeviceModel(device_uuid="AI4PEP_EXAMPLE000001", name="Philippine_Trap_2")
         db_session.add(device)
         db_session.commit()
 
         asyncio.run(on_message(
-            None, "mosquito_dashboard/AI4PEP_6825DD44B768/sensor_data",
+            None, "mosquito_dashboard/AI4PEP_EXAMPLE000001/sensor_data",
             json.dumps(self.SENSOR_WIRE).encode(), 0, None,
         ))
         r = db_session.query(SensorDeviceReading).one()

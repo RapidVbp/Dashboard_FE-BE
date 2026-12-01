@@ -283,7 +283,7 @@ export default function AddDevicePage() {
                     type="text"
                     id="device_uuid"
                     name="device_uuid"
-                    placeholder="e.g. ESP32_001"
+                    placeholder="e.g. EXAMPLE_TRAP_01"
                     value={form.device_uuid}
                     onChange={handleChange}
                     required

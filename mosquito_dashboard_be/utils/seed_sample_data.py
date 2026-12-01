@@ -44,19 +44,25 @@ ALREADY_SEEDED_THRESHOLD = 1_000
 
 # ── The fleet ────────────────────────────────────────────────────────────────
 # (uuid, name, region, community, lat, lon, cluster, abundance multiplier)
+# The uuids are fixed uuid4s, deliberately NOT a readable ESP32_NNN series.
+# A device_uuid is what the MQTT topic is keyed on and anonymous publishes are
+# accepted, so a guessable identifier is the whole authentication story for
+# ingestion. This file is in a public repository: a readable convention here
+# tells a reader what to try against the real broker. Keep them opaque until
+# the firmware carries real credentials and the uuid stops being a secret.
 # The multiplier captures how mosquito-heavy a site is: coastal/forest wetlands
 # swarm, the northern savannah is drier outside the single rainy season.
 FLEET = [
-    ("ESP32_001", "Teshie Trap A",   "Greater Accra Region", "Teshie Nungua Estates",  5.605948, -0.102990, "Greater Accra Surveillance", 1.15),
-    ("ESP32_002", "East Legon Trap", "Greater Accra Region", "East Legon Extension",   5.647256, -0.168572, "Greater Accra Surveillance", 0.85),
-    ("ESP32_003", "Ashaiman Trap",   "Greater Accra Region", "Ashaiman Lebanon",       5.694400, -0.033100, "Greater Accra Surveillance", 1.30),
-    ("ESP32_004", "Ayigya Trap",     "Ashanti Region",       "Ayigya, Kumasi",         6.683600, -1.558600, "Ashanti Field Network",      1.20),
-    ("ESP32_005", "Ejisu Trap",      "Ashanti Region",       "Ejisu",                  6.739200, -1.362800, "Ashanti Field Network",      1.00),
-    ("ESP32_006", "Cape Coast Trap", "Central Region",       "Pedu, Cape Coast",       5.131500, -1.279500, "Coastal Belt Study",         1.10),
-    ("ESP32_007", "Takoradi Trap",   "Western Region",       "Effiakuma, Takoradi",    4.901600, -1.783100, "Coastal Belt Study",         1.25),
-    ("ESP32_008", "Ho Trap",         "Volta Region",         "Bankoe, Ho",             6.600800,  0.471300, "Volta Basin Study",          0.95),
-    ("ESP32_009", "Tamale Trap",     "Northern Region",      "Sagnarigu, Tamale",      9.400800, -0.839300, "Northern Belt Study",        0.70),
-    ("ESP32_010", "Bolgatanga Trap", "Upper East Region",    "Bolgatanga",            10.785600, -0.851400, "Northern Belt Study",        0.60),
+    ("3746f8ed-f34b-4cf8-859c-4d7af074cb17", "Teshie Trap A",   "Greater Accra Region", "Teshie Nungua Estates",  5.605948, -0.102990, "Greater Accra Surveillance", 1.15),
+    ("c50ffdfe-4c2b-4545-9e07-32210dafc98a", "East Legon Trap", "Greater Accra Region", "East Legon Extension",   5.647256, -0.168572, "Greater Accra Surveillance", 0.85),
+    ("835322ab-ff75-4c13-bcec-a2d3bd80878b", "Ashaiman Trap",   "Greater Accra Region", "Ashaiman Lebanon",       5.694400, -0.033100, "Greater Accra Surveillance", 1.30),
+    ("a8515572-6205-4e34-a81b-67746516da6c", "Ayigya Trap",     "Ashanti Region",       "Ayigya, Kumasi",         6.683600, -1.558600, "Ashanti Field Network",      1.20),
+    ("9d02a38e-f433-4487-99a5-d6ad1f6e73a5", "Ejisu Trap",      "Ashanti Region",       "Ejisu",                  6.739200, -1.362800, "Ashanti Field Network",      1.00),
+    ("ced9d468-58d3-471f-a183-0c840be0c55c", "Cape Coast Trap", "Central Region",       "Pedu, Cape Coast",       5.131500, -1.279500, "Coastal Belt Study",         1.10),
+    ("a91f9a05-2c5d-4872-b359-919e486e4b21", "Takoradi Trap",   "Western Region",       "Effiakuma, Takoradi",    4.901600, -1.783100, "Coastal Belt Study",         1.25),
+    ("f331690a-d685-4e8b-a0cb-ab5f3db21298", "Ho Trap",         "Volta Region",         "Bankoe, Ho",             6.600800,  0.471300, "Volta Basin Study",          0.95),
+    ("50d39c4b-64ba-4176-a5b6-ec8808c75756", "Tamale Trap",     "Northern Region",      "Sagnarigu, Tamale",      9.400800, -0.839300, "Northern Belt Study",        0.70),
+    ("3b63d83c-3553-4b25-b8e1-33057cddc089", "Bolgatanga Trap", "Upper East Region",    "Bolgatanga",            10.785600, -0.851400, "Northern Belt Study",        0.60),
 ]
 
 CLUSTERS = {

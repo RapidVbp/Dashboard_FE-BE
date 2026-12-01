@@ -61,7 +61,7 @@ hidden.
       "notification_type": "LOW_BATTERY",
       "severity": "WARNING",
       "category": "SENSOR",
-      "payload": { "voltage": 3.12, "device_uuid": "ESP32_007" },
+      "payload": { "voltage": 3.12, "device_uuid": "EXAMPLE_TRAP_07" },
       "icon": "battery-low",             // lucide icon hint, may be null
       "action_url": "/devices/7",        // FE route, may be null
       "cluster_id": 2,                   // may be null
