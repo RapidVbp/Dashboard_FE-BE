@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/base";
+import { apiFetch, apiRequest } from "@/api/base";
 import type { Paginated } from "@/lib/pagination";
 
 // System Health (SUPER_ADMIN only) — read-only views over the backend's MQTT
@@ -267,12 +267,39 @@ export type SurveillanceReport = {
   };
 };
 
-export async function getSurveillanceReport(
+function reportParams(
   period: ReportPeriod, end: string, region?: string, clusterId?: number, start?: string,
-): Promise<SurveillanceReport> {
+): URLSearchParams {
   const params = new URLSearchParams({ period, end });
   if (period === "custom" && start) params.set("start", start);
   if (region) params.set("region", region);
   if (clusterId) params.set("cluster_id", String(clusterId));
-  return apiFetch(`/reports/surveillance?${params}`);
+  return params;
+}
+
+export async function getSurveillanceReport(
+  period: ReportPeriod, end: string, region?: string, clusterId?: number, start?: string,
+): Promise<SurveillanceReport> {
+  return apiFetch(`/reports/surveillance?${reportParams(period, end, region, clusterId, start)}`);
+}
+
+/** Same report, same filters, rendered server-side as a PDF download. */
+export async function downloadSurveillanceReportPdf(
+  period: ReportPeriod, end: string, region?: string, clusterId?: number, start?: string,
+): Promise<void> {
+  const res = await apiRequest(
+    `/reports/surveillance.pdf?${reportParams(period, end, region, clusterId, start)}`,
+  );
+  const name = res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]
+    ?? "surveillance-report.pdf";
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  // Revoke on a later tick: Firefox and Safari can abort the download if the
+  // blob URL is revoked in the same tick as the click.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

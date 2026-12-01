@@ -1,6 +1,6 @@
 'use client'
 import React, { useMemo, useState } from 'react'
-import { Download, FileBarChart, Printer } from 'lucide-react'
+import { Download, FileBarChart, FileDown, Printer } from 'lucide-react'
 import Skeleton from 'react-loading-skeleton'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useSurveillanceReport } from '@/hooks/monitoring'
@@ -11,7 +11,7 @@ import type { Cluster } from '@/types/api'
 import { useMosquitoFilterOptions } from '@/hooks/mosquito'
 import { downloadCsv, type CsvColumn } from '@/lib/csv'
 import { formatTimestamp, parseApiDate } from '@/lib/date'
-import type { ReportPeriod, SurveillanceReport } from '@/queries/monitoring/monitoringQueries'
+import { downloadSurveillanceReportPdf, type ReportPeriod, type SurveillanceReport } from '@/queries/monitoring/monitoringQueries'
 
 const NO_DATA = 'No data for this period.'
 
@@ -300,6 +300,21 @@ export default function ReportsPage() {
     period === 'custom' ? start : undefined,
   )
 
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfError, setPdfError] = useState('')
+  const downloadPdf = async () => {
+    setPdfBusy(true)
+    setPdfError('')
+    try {
+      await downloadSurveillanceReportPdf(period, end, region || undefined,
+        clusterId ? Number(clusterId) : undefined, period === 'custom' ? start : undefined)
+    } catch (e) {
+      setPdfError((e as Error).message || 'Could not build the PDF.')
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
   const control = 'text-sm px-3 py-1.5 rounded-lg border border-gray-300 bg-white'
 
   return (
@@ -349,7 +364,12 @@ export default function ReportsPage() {
 
         <hr className="border-gray-200" />
 
-        <div className="flex gap-2 justify-end">
+        <div className="flex gap-2 justify-end items-center">
+          {pdfError && <span className="text-xs text-red-500">{pdfError}</span>}
+          <button onClick={downloadPdf} disabled={!data || pdfBusy}
+            className={`${control} flex items-center gap-2 disabled:opacity-40`}>
+            <FileDown size={15} /> {pdfBusy ? 'Preparing…' : 'Download PDF'}
+          </button>
           <button onClick={() => window.print()} disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
             <Printer size={15} /> Print / Save as PDF
           </button>

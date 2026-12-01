@@ -1,4 +1,5 @@
-"""Surveillance report generator — GET /reports/surveillance.
+"""Surveillance report generator — GET /reports/surveillance (JSON) and
+/reports/surveillance.pdf (the same report rendered by app/reports/pdf.py).
 
 A fixed template (summary, detections, environment, alerts, data quality,
 manual vs AI) over one period. Only measured figures: every section is built
@@ -27,7 +28,7 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -362,8 +363,15 @@ def surveillance_report(
 
     current = detection_stats(session, ids, start, stop)
     previous = detection_stats(session, ids, prev_start, prev_stop)
-    change = current["mosquito_total"] - previous["mosquito_total"] if complete else None
     reporting = _reporting_ids(session, ids, start, stop)
+    prev_reporting = _reporting_ids(session, ids, prev_start, prev_stop)
+    # No comparison when the previous period measured nothing. Its
+    # mosquito_total is then 0 because no trap reported, not because no
+    # mosquitoes were caught, and subtracting it manufactures a trend: the
+    # first report after an outage would claim a rise against a window nobody
+    # measured. Null means "cannot compare", which is the truth.
+    change = (current["mosquito_total"] - previous["mosquito_total"]
+              if complete and prev_reporting else None)
 
     dash = DashboardService(session)
     breakdown = dash._compute_breakdown(ids, start, last, "custom")
@@ -390,7 +398,7 @@ def surveillance_report(
             detections=current["mosquito_total"], detection_events=current["mosquito_events"],
             no_device_reported=not reporting,
             previous_detections=previous["mosquito_total"],
-            previous_devices_reporting=len(_reporting_ids(session, ids, prev_start, prev_stop)),
+            previous_devices_reporting=len(prev_reporting),
             change=change,
             change_pct=(round(100 * change / previous["mosquito_total"], 1)
                         if change is not None and previous["mosquito_total"] else None),
@@ -411,4 +419,24 @@ def surveillance_report(
         alerts=_alerts(session, [d.id for d in mgmt_devices], start, stop),
         data_quality=_data_quality(session, mgmt, [d.id for d in mgmt_devices], start, stop, now),
         manual_vs_ai=_manual_vs_ai(session, ids, start, stop),
+    )
+
+
+@router.get("/surveillance.pdf", response_class=Response,
+            responses={200: {"content": {"application/pdf": {}}}})
+def surveillance_report_pdf(report: SurveillanceReport = Depends(surveillance_report)):
+    """The same report as /surveillance, rendered as a PDF download.
+
+    `Depends(surveillance_report)` rather than a re-declared query signature:
+    FastAPI takes the parameters, dependencies and validation from that
+    function, so the two routes share one signature as well as one body. A
+    filter added to /surveillance cannot then be silently ignored here — which
+    would be a scope divergence, since a param that NARROWS the query would
+    leave the PDF showing more than the JSON.
+    """
+    from app.reports.pdf import filename, render_report_pdf  # local: breaks the import cycle
+
+    return Response(
+        render_report_pdf(report), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename(report)}"'},
     )

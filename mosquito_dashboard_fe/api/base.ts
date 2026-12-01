@@ -56,11 +56,13 @@ async function refreshAccessToken(): Promise<string> {
   return refreshPromise
 }
 
-export async function apiFetch(
+// The authenticated request itself (auth header, one refresh-and-retry, error
+// unwrapping) without assuming the body is JSON — binary downloads share it.
+export async function apiRequest(
   endpoint: string,
   options: RequestInit = {},
   skipAuth = false
-) {
+): Promise<Response> {
   const { accessToken } = useAuthStore.getState()
 
   const headers: Record<string, string> = {
@@ -113,6 +115,15 @@ export async function apiFetch(
     throw Object.assign(new Error(detail || `API error: ${res.status}`), { detail: json?.detail })
   }
 
+  return res
+}
+
+export async function apiFetch(
+  endpoint: string,
+  options: RequestInit = {},
+  skipAuth = false
+) {
+  const res = await apiRequest(endpoint, options, skipAuth)
   const text = await res.text()
   return text ? JSON.parse(text) : null
 }

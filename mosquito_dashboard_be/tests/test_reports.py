@@ -170,11 +170,34 @@ def test_section_math_and_test_mode_excluded(client, as_user, world, db_session)
     assert [d["name"] for d in dq["no_readings"]] == ["B trap"]
 
 
-def test_zero_previous_gives_null_pct(client, as_user, world, db_session):
+def test_unmeasured_previous_period_has_no_change(client, as_user, world, db_session):
+    """No device reported in the previous week, so there is nothing to compare.
+
+    Previously this returned change=+1: previous_detections is 0 because no
+    trap reported, not because no mosquitoes were caught, and subtracting it
+    manufactures a trend. It is the live case the moment traps come back after
+    an outage — the first report would claim a rise against a silent window.
+    """
     _event(db_session, world["d1"], IN)
     as_user(world["user"])
     s = _get(client)["summary"]
-    assert (s["detections"], s["previous_detections"], s["change"], s["change_pct"]) == (1, 0, 1, None)
+    assert (s["detections"], s["previous_devices_reporting"]) == (1, 0)
+    assert s["change"] is None and s["change_pct"] is None
+
+
+def test_measured_zero_previous_period_does_give_a_change(client, as_user, world, db_session):
+    """A trap that reported and caught nothing IS a measured zero.
+
+    The guard above must key off whether the previous period was measured, not
+    off previous_detections being 0 — otherwise a genuine "we looked and found
+    none" week stops producing a comparison, which is the opposite error.
+    """
+    _event(db_session, world["d1"], IN)
+    _reading(db_session, world["d1"], PREV)      # reported, detected nothing
+    as_user(world["user"])
+    s = _get(client)["summary"]
+    assert (s["detections"], s["previous_detections"], s["previous_devices_reporting"]) == (1, 0, 1)
+    assert s["change"] == 1 and s["change_pct"] is None   # no pct against a 0 base
 
 
 def test_monthly_compares_the_month_before(client, as_user, world, db_session):
@@ -327,3 +350,203 @@ def test_alerts_and_data_quality_use_own_cluster_only(client, as_user, make_clus
 def test_region_scope_text_when_no_devices(client, as_user, world):
     as_user(world["user"])
     assert "No devices in region 'Nowhere'" in _get(client, region="Nowhere")["scope"]
+
+
+# ── PDF output (GET /reports/surveillance.pdf) ───────────────────────────────
+
+from app.dashboard.schema import BreakdownItem  # noqa: E402
+from app.reports.pdf import DASH, NO_ROWS, filename, render_report_pdf, report_blocks  # noqa: E402
+from app.reports.routes import (  # noqa: E402
+    Alerts, DailyPoint, DataQuality, Detections, DeviceIssue, Environment, ManualVsAi, Measure,
+    Summary, SurveillanceReport,
+)
+
+
+def _texts(report):
+    """Every text cell and line the PDF shows, flattened."""
+    out = []
+    for block in report_blocks(report):
+        if block[0] == "table":
+            out += list(block[1]) + [c for row in block[2] for c in row]
+        else:
+            out.append(block[1])
+    return out
+
+
+def _pdf(client, **params):
+    params.setdefault("end", END.isoformat())
+    r = client.get("/reports/surveillance.pdf", params=params)
+    assert r.status_code == 200, r.text
+    return r
+
+
+def _blank_report(**over) -> SurveillanceReport:
+    """A report with nothing measured — today's normal case."""
+    base = dict(
+        generated_at=datetime(2026, 12, 1, 9, 30), period="weekly",
+        period_start=datetime(2026, 11, 24), period_end=datetime(2026, 12, 1),
+        period_complete=True, previous_start=datetime(2026, 11, 17),
+        previous_end=datetime(2026, 11, 24), scope="Clusters: Greater Accra",
+        management_scope="Your own cluster only (public clusters excluded)",
+        summary=Summary(detections=0, detection_events=0, no_device_reported=True,
+                        previous_detections=0, previous_devices_reporting=0, devices_reporting=0,
+                        devices_total=3, regions_covered=[]),
+        detections=Detections(by_genus=[], by_sex=[], by_species=[], by_region=[], daily=[],
+                              unclassified=0),
+        environment=Environment(readings=0, temperature=Measure(readings=0), humidity=Measure(readings=0)),
+        alerts=Alerts(total=0, handled=0, by_type=[], ungrouped_rows=0, note="Delivered alerts: ..."),
+        data_quality=DataQuality(offline_threshold_min=60, devices_checked=0, no_readings=[],
+                                 long_silences=[]),
+        manual_vs_ai=ManualVsAi(collections=0, collections_compared=0, collections_not_reporting=0,
+                                manual_total=0, ai_total=0, abs_difference=0, rule="rule",
+                                message="No manual trap counts this period"),
+    )
+    return SurveillanceReport(**{**base, **over})
+
+
+def test_pdf_never_claims_a_trend_against_an_unmeasured_period():
+    """The renderer must not turn an unmeasured previous period into "+N".
+
+    This is the sentence a health official reads. With data this period and a
+    silent previous one, the Change row has to say there is nothing to compare,
+    and "Previous period detections" has to be an em dash rather than a 0 that
+    reads as "we trapped none".
+    """
+    report = _blank_report(
+        summary=Summary(detections=12, detection_events=4, no_device_reported=False,
+                        previous_detections=0, previous_devices_reporting=0,
+                        devices_reporting=2, devices_total=3, regions_covered=["Volta"]),
+    )
+    texts = _texts(report)
+    change = next(t for t in texts if "compare" in t)
+    assert "No device reported in the previous period" in change
+    assert not any(t.startswith("+") for t in texts), [t for t in texts if t.startswith("+")]
+    rows = {r[0]: r[1] for b in report_blocks(report) if b[0] == "table" for r in b[2]}
+    assert rows["Previous period detections"] == DASH
+    assert rows["Mosquitoes detected"] == "12"          # real measurement still shown
+
+
+def test_pdf_data_quality_does_not_all_clear_an_empty_check_set():
+    """"Sent no readings: none." from 0 devices checked is a false all-clear."""
+    texts = _texts(_blank_report())
+    assert any("No device was checked" in t for t in texts)
+    assert not any("none." in t for t in texts), [t for t in texts if "none." in t]
+
+
+def test_pdf_download_headers(client, as_user, world, db_session):
+    _event(db_session, world["d1"], IN)
+    as_user(world["user"])
+    r = _pdf(client)
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.content.startswith(b"%PDF") and len(r.content) > 2000
+    assert r.headers["content-disposition"] == \
+        'attachment; filename="surveillance-all-2026-03-05-to-2026-03-11.pdf"'
+
+
+def test_pdf_filename_sanitises_user_text(client, as_user, make_cluster, make_device, make_user):
+    """Region names are user text: nothing that could break a header survives."""
+    nasty = 'Vol"ta/../x\nY'
+    cluster = make_cluster()
+    make_device(cluster, name="T", region=nasty, created_at=BEFORE)
+    as_user(make_user(cluster_id=cluster.id))
+    r = _pdf(client, region=nasty)
+    disposition = r.headers["content-disposition"]
+    assert disposition == 'attachment; filename="surveillance-vol-ta-x-y-2026-03-05-to-2026-03-11.pdf"'
+    inner = disposition.split('filename="', 1)[1][:-1]       # the quoted name itself
+    assert not set('";\n\r/\\') & set(inner)
+
+    # The sanitiser is pure, so pin the nastier shapes on it directly.
+    assert filename(_blank_report(region="../../etc/passwd")) == \
+        "surveillance-etc-passwd-2026-11-24-to-2026-11-30.pdf"
+    assert filename(_blank_report(cluster_id=7)) == \
+        "surveillance-cluster-7-2026-11-24-to-2026-11-30.pdf"
+
+
+def test_pdf_and_json_agree(client, as_user, world, db_session):
+    """Strongest guard: the PDF text carries the JSON's figures, not its own."""
+    d1 = world["d1"]
+    _event(db_session, d1, IN, count=2, species="Aedes aegypti")
+    _event(db_session, d1, IN + timedelta(days=1), genus="culex", sex="male")
+    _reading(db_session, d1, IN, external_temperature=20.0, external_humidity=60.0)
+    as_user(world["user"])
+    body = _get(client)
+    texts = _texts(SurveillanceReport.model_validate(body))
+    assert str(body["summary"]["detections"]) in texts
+    assert body["summary"]["top_species"] in texts
+    assert body["scope"] in " ".join(texts)
+    assert f"{body['environment']['temperature']['mean']:,.1f}".rstrip("0").rstrip(".") in texts
+    # And the PDF route itself serves bytes for the same parameters.
+    assert _pdf(client).content.startswith(b"%PDF")
+
+
+def test_pdf_scoping_matches_json(client, app, as_user, world, db_session):
+    _event(db_session, world["other"], IN, count=5)
+    # Anonymous and guest are rejected exactly as on the JSON path.
+    assert client.get("/reports/surveillance.pdf").status_code == 401
+    app.dependency_overrides[get_current_user] = guest_user
+    assert client.get("/reports/surveillance.pdf").status_code == 403
+
+    as_user(world["user"])  # scoped to c1: c2's report is not theirs to download
+    assert client.get("/reports/surveillance.pdf",
+                      params={"cluster_id": world["c2"].id}).status_code == 404
+    # Nothing of the other cluster leaks into the PDF they can get.
+    own = SurveillanceReport.model_validate(_get(client))
+    assert own.summary.detections == 0 and "Other trap" not in " ".join(_texts(own))
+    assert client.get("/reports/surveillance.pdf",
+                      params={"end": (datetime.utcnow() + timedelta(days=2)).date().isoformat()}
+                      ).status_code == 422
+
+
+def test_pdf_renders_a_no_data_period_without_zero_filling(client, as_user, world, db_session):
+    """No device has reported: the PDF must say so, not print a page of zeros."""
+    as_user(world["user"])
+    body = _get(client)
+    assert body["summary"]["no_device_reported"] is True
+    report = SurveillanceReport.model_validate(body)
+    texts = _texts(report)
+    joined = " ".join(texts)
+    assert "No device reported" in joined
+    assert NO_ROWS in joined
+    # Every one of the 7 days is unmeasured: em dash, never "0".
+    daily = next(b for b in report_blocks(report) if b[0] == "table" and b[1][0] == "Day")
+    assert [row[2] for row in daily[2]] == [DASH] * 7
+    assert all(row[1] == "0" for row in daily[2])  # devices reporting IS a measured 0
+    # Nothing measured in either period: no "+0" change.
+    assert "nothing to compare" in joined and "+0" not in joined
+    assert render_report_pdf(report).startswith(b"%PDF")
+
+
+def test_renderer_is_pure_and_distinguishes_null_from_zero():
+    report = _blank_report(
+        period_complete=False,
+        summary=Summary(detections=0, detection_events=0, no_device_reported=False,
+                        previous_detections=0, previous_devices_reporting=1, devices_reporting=2,
+                        devices_total=2, regions_covered=["Ashanti"]),   # a real measured 0
+        detections=Detections(
+            by_genus=[BreakdownItem(name="aedes", count=4)], by_sex=[], by_species=[],
+            by_region=[], unclassified=0,
+            daily=[DailyPoint(date=date(2026, 11, 24), devices_reporting=1, count=0),   # real 0
+                   DailyPoint(date=date(2026, 11, 25), devices_reporting=0, count=None)],  # null
+        ),
+        environment=Environment(readings=1, temperature=Measure(readings=1, mean=0.0, min=0.0, max=0.0),
+                                humidity=Measure(readings=0)),          # null mean/min/max
+        data_quality=DataQuality(offline_threshold_min=60, devices_checked=1, no_readings=[],
+                                 long_silences=[DeviceIssue(device_id=1, name="A trap",
+                                                            silences_over_threshold=2)]),
+    )
+    blocks = report_blocks(report)
+    table = lambda head: next(b[2] for b in blocks if b[0] == "table" and b[1][0] == head)  # noqa: E731
+
+    daily = table("Day")
+    assert [r[2] for r in daily] == ["0", DASH]          # measured 0 vs not measured
+    env = {r[0]: r[1:] for r in table("Measure")}
+    assert env["Temperature (C)"] == ["1", "0", "0", "0"]    # a real 0 C reading
+    assert env["Humidity (%)"] == ["0", DASH, DASH, DASH]    # nothing measured
+    silence = table("Device")[0]
+    assert silence[1] == "2" and silence[2] == DASH          # longest silence not measured
+    joined = " ".join(_texts(report))
+    assert "still in progress" in joined                     # incomplete period caveat
+    assert "No comparison" in joined and "0%" not in joined   # change is None: no fake 0%
+    # Pure: no DB, same bytes-worthy output twice.
+    assert report_blocks(report) == blocks
+    assert len(render_report_pdf(report)) > 2000
