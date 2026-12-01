@@ -173,8 +173,8 @@ class TestKeyAuth:
 class TestScoping:
     def test_user_sees_own_and_public_devices_only(self, client, world, make_api_key):
         raw, _ = make_api_key(world["user"])
-        uuids = {d["device_uuid"] for d in client.get("/api/v1/devices", headers=auth(raw)).json()["items"]}
-        assert uuids == {world["d1"].device_uuid, world["dpub"].device_uuid}
+        ids = {d["id"] for d in client.get("/api/v1/devices", headers=auth(raw)).json()["items"]}
+        assert ids == {world["d1"].id, world["dpub"].id}
 
     def test_super_admin_sees_everything(self, client, world, make_api_key):
         raw, _ = make_api_key(world["super"])
@@ -194,15 +194,15 @@ class TestScoping:
             f"/api/v1/devices?cluster_id={world['c1'].id}&cluster_id={world['c2'].id}",
             headers=auth(raw),
         ).json()
-        uuids = {d["device_uuid"] for d in res["items"]}
-        assert uuids == {world["d1"].device_uuid}
+        ids = {d["id"] for d in res["items"]}
+        assert ids == {world["d1"].id}
 
     def test_sensor_readings_isolated(self, client, world, make_api_key, make_reading):
         make_reading(world["d1"])
         make_reading(world["d2"])
         raw, _ = make_api_key(world["user"])
         items = client.get("/api/v1/sensor-readings", headers=auth(raw)).json()["items"]
-        assert {r["device_uuid"] for r in items} == {world["d1"].device_uuid}
+        assert {r["device_id"] for r in items} == {world["d1"].id}
 
     def test_events_isolated(self, client, world, make_api_key, make_event):
         make_event(world["d1"], species="mine")
@@ -229,13 +229,13 @@ class TestScoping:
         make_event(world["d2"], species="not-mine")
         raw, _ = make_api_key(world["admin"])
 
-        device_uuids = {
-            d["device_uuid"] for d in client.get("/api/v1/devices", headers=auth(raw)).json()["items"]
+        device_ids = {
+            d["id"] for d in client.get("/api/v1/devices", headers=auth(raw)).json()["items"]
         }
-        assert device_uuids == {world["d1"].device_uuid, world["dpub"].device_uuid}
+        assert device_ids == {world["d1"].id, world["dpub"].id}
 
         readings = client.get("/api/v1/sensor-readings", headers=auth(raw)).json()["items"]
-        assert {r["device_uuid"] for r in readings} == {world["d1"].device_uuid}
+        assert {r["device_id"] for r in readings} == {world["d1"].id}
 
         events = client.get("/api/v1/mosquito-events", headers=auth(raw)).json()["items"]
         assert {e["species"] for e in events} == {"mine"}
@@ -260,15 +260,15 @@ class TestScoping:
         # itself. If an admin is demoted or reassigned, their key must
         # reflect that on the very next call, not after re-issuing it.
         raw, _ = make_api_key(world["admin"])
-        before = {d["device_uuid"] for d in client.get("/api/v1/devices", headers=auth(raw)).json()["items"]}
-        assert world["d1"].device_uuid in before
+        before = {d["id"] for d in client.get("/api/v1/devices", headers=auth(raw)).json()["items"]}
+        assert world["d1"].id in before
 
         world["admin"].cluster_id = world["c2"].id
         db_session.commit()
 
-        after = {d["device_uuid"] for d in client.get("/api/v1/devices", headers=auth(raw)).json()["items"]}
-        assert world["d1"].device_uuid not in after
-        assert world["d2"].device_uuid in after
+        after = {d["id"] for d in client.get("/api/v1/devices", headers=auth(raw)).json()["items"]}
+        assert world["d1"].id not in after
+        assert world["d2"].id in after
 
 
 # ── Filtering / sorting / pagination / fields ────────────────────────────────
@@ -285,14 +285,32 @@ class TestQueries:
         assert [r["id"] for r in items] == [new.id]
         assert items[0]["timestamp"].endswith("Z")
 
-    def test_device_uuid_filter(self, client, world, make_api_key, make_reading):
+    def test_device_id_filter(self, client, world, make_api_key, make_reading):
         make_reading(world["d1"])
         make_reading(world["dpub"])
         raw, _ = make_api_key(world["user"])
         items = client.get(
-            f"/api/v1/sensor-readings?device_uuid={world['d1'].device_uuid}", headers=auth(raw)
+            f"/api/v1/sensor-readings?device_id={world['d1'].id}", headers=auth(raw)
         ).json()["items"]
-        assert {r["device_uuid"] for r in items} == {world["d1"].device_uuid}
+        assert {r["device_id"] for r in items} == {world["d1"].id}
+
+    # device_uuid is the de facto ingestion secret (anonymous MQTT publishes
+    # are authorised by nothing else), so the API-key surface must never
+    # disclose it, nor confirm a guess via the free-text device search.
+    def test_device_uuid_never_exposed(self, client, world, make_api_key, make_reading, make_event):
+        make_reading(world["d1"])
+        make_event(world["d1"], species="Aedes aegypti")
+        raw, _ = make_api_key(world["super"])
+        uuid = world["d1"].device_uuid
+        for path in ("/api/v1/devices", "/api/v1/sensor-readings", "/api/v1/mosquito-events",
+                     "/api/v1/export?dataset=devices&format=jsonl"):
+            body = client.get(path, headers=auth(raw)).text
+            assert "device_uuid" not in body and uuid not in body, path
+        # fields=device_uuid is rejected, not silently ignored
+        assert client.get("/api/v1/devices?fields=device_uuid", headers=auth(raw)).status_code == 422
+        # search cannot be used as a UUID oracle
+        hit = client.get(f"/api/v1/devices?search={uuid}", headers=auth(raw)).json()
+        assert hit["total"] == 0
 
     def test_species_filter(self, client, world, make_api_key, make_event):
         make_event(world["d1"], species="Aedes aegypti")

@@ -384,7 +384,7 @@ def test_export_and_import_round_trip_ignores_exclusion(excluded, client, as_use
         text = _export(client, db_session, excluded["super"], dataset)
         rows = list(csv.DictReader(io.StringIO(text)))
         assert list(rows[0])[-2:] == ["excluded", "exclusion_reason"]
-        assert sorted((r["excluded"], r["exclusion_reason"]) for r in rows if r["device_uuid"] == excluded["d"].device_uuid) == [
+        assert sorted((r["excluded"], r["exclusion_reason"]) for r in rows if r["device_id"] == str(excluded["d"].id)) == [
             ("", ""), ("True", "sensor fault")]
 
         # Re-import over the stored rows: excluded rows still count as stored.
@@ -416,7 +416,7 @@ def test_import_batch_delete_does_not_double_subtract_excluded(excluded, client,
     as_user(excluded["admin"])
     ts = (NOW - timedelta(days=3)).isoformat() + "Z"
     header = ",".join(c for c in imports.EXPORT_COLUMNS[imports.MOSQUITO])
-    text = header + f"\n,{ts},{d.device_uuid},,,,,1,{ts},,aedes,,female,,True,ignored\n"
+    text = header + f"\n,{ts},{d.id},,,,,1,{ts},,aedes,,female,,True,ignored\n"
     res = client.post("/imports/mosquito-events", content=text.encode(), headers={"Content-Type": "text/csv"})
     assert res.status_code == 200, res.text
     db_session.refresh(d)

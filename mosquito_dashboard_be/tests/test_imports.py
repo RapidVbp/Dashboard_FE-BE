@@ -89,7 +89,7 @@ def sensor_csv(*rows):
     """rows: (device, timestamp_cell, ext_temp_cell, trap_cell)"""
     lines = [SENSOR_HEADER]
     for device, ts, temp, trap in rows:
-        lines.append(f",{ts},{device.device_uuid},,,,,{temp},,,,,,,,{trap}")
+        lines.append(f",{ts},{device.id},,,,,{temp},,,,,,,,{trap}")
     return "\n".join(lines) + "\n"
 
 
@@ -97,7 +97,7 @@ def mosquito_csv(*rows):
     """rows: (device, timestamp_cell, species_cell)"""
     lines = [MOSQUITO_HEADER]
     for device, ts, species in rows:
-        lines.append(f",{ts},{device.device_uuid},,,,,1,{ts},{species},aedes,,female")
+        lines.append(f",{ts},{device.id},,,,,1,{ts},{species},aedes,,female")
     return "\n".join(lines) + "\n"
 
 
@@ -216,7 +216,7 @@ def test_old_file_without_optional_columns_imports_as_null(client, as_user, worl
 
 def test_optional_columns_blank_is_null(client, as_user, world, db_session):
     as_user(world["admin"])
-    d = world["d1"].device_uuid
+    d = world["d1"].id
     sensor = FULL_SENSOR_HEADER + f"\n,2026-03-01T12:00:00Z,{d},,,,,,,,,,,,,True,\n"
     mosquito = FULL_MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{d},,,,,1,2026-03-01T12:00:00Z,,aedes,,female,\n"
     assert post(client, "sensor-readings", sensor).status_code == 200
@@ -228,7 +228,7 @@ def test_optional_columns_blank_is_null(client, as_user, world, db_session):
 @pytest.mark.parametrize("battery, ok", [("0", True), ("100", True), ("-1", False), ("101", False), ("50.5", False), ("x", False)])
 def test_battery_pct_range(client, as_user, world, db_session, battery, ok):
     as_user(world["admin"])
-    text = FULL_SENSOR_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].device_uuid},,,,,,,,,,,,,True,{battery}\n"
+    text = FULL_SENSOR_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].id},,,,,,,,,,,,,True,{battery}\n"
     res = post(client, "sensor-readings", text)
     assert (res.status_code == 200) is ok
     if ok:
@@ -241,7 +241,7 @@ def test_battery_pct_range(client, as_user, world, db_session, battery, ok):
 @pytest.mark.parametrize("p, ok", [("0", True), ("1", True), ("0.5", True), ("-0.01", False), ("1.01", False), ("87", False)])
 def test_p_mosq_range(client, as_user, world, db_session, p, ok):
     as_user(world["admin"])
-    d = world["d1"].device_uuid
+    d = world["d1"].id
     text = FULL_MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{d},,,,,1,2026-03-01T12:00:00Z,,aedes,,female,{p}\n"
     res = post(client, "mosquito-events", text)
     assert (res.status_code == 200) is ok
@@ -254,7 +254,7 @@ def test_p_mosq_range(client, as_user, world, db_session, p, ok):
 
 def test_p_mosq_without_detection_timestamp_rejected(client, as_user, world):
     as_user(world["admin"])
-    text = FULL_MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].device_uuid},,,,,1,,,,,,0.9\n"
+    text = FULL_MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].id},,,,,1,,,,,,0.9\n"
     res = post(client, "mosquito-events", text)
     assert res.status_code == 422 and "detection_timestamp" in res.json()["detail"]["errors"][0]["error"]
 
@@ -274,9 +274,27 @@ def test_header_must_match_export(client, as_user, world):
     assert "trap_status" in res.json()["detail"]["missing_columns"]
 
 
+def test_legacy_device_uuid_header_still_imports(client, as_user, world, db_session):
+    """Files exported while the public API still published device_uuid are
+    still out there; they must keep importing on that column."""
+    as_user(world["admin"])
+    legacy = SENSOR_HEADER.replace("device_id", "device_uuid")
+    text = legacy + f"\n,2026-03-01T12:00:00Z,{world['d1'].device_uuid},,,,,1,,,,,,,,True\n"
+    assert post(client, "sensor-readings", text).status_code == 200
+    assert db_session.query(SensorDeviceReading).count() == 1
+
+    # ...and a uuid is not a device id: the new column only takes ids.
+    db_session.query(SensorDeviceReading).delete()
+    db_session.commit()
+    res = post(client, "sensor-readings",
+               SENSOR_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].device_uuid},,,,,1,,,,,,,,True\n")
+    assert res.status_code == 422
+    assert db_session.query(SensorDeviceReading).count() == 0
+
+
 def test_mosquito_detection_fields_without_detection_timestamp_rejected(client, as_user, world):
     as_user(world["admin"])
-    text = MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].device_uuid},,,,,1,,Aedes sp.,aedes,,female\n"
+    text = MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].id},,,,,1,,Aedes sp.,aedes,,female\n"
     res = post(client, "mosquito-events", text)
     assert res.status_code == 422 and res.json()["detail"]["errors"][0]["row"] == 2
 
@@ -297,15 +315,61 @@ def test_admin_cannot_import_other_cluster_device(client, as_user, world, db_ses
     ))
     assert res.status_code == 422
     assert res.json()["detail"]["errors"] == [
-        {"row": 3, "error": f"device_uuid: '{world['d2'].device_uuid}' is not a device in your cluster"}]
+        {"row": 3, "error": f"device_id: '{world['d2'].id}' is not a device in your cluster"}]
     assert db_session.query(SensorDeviceReading).count() == 0
 
 
 def test_unknown_device_same_message(client, as_user, world, db_session):
     as_user(world["super"])
-    text = sensor_csv((world["d1"], "2026-03-01T12:00:00Z", "1", "True")).replace(world["d1"].device_uuid, "nope")
+    # Also the malformed-id path: a non-numeric cell is "not a device", not a 500.
+    text = SENSOR_HEADER + "\n,2026-03-01T12:00:00Z,nope,,,,,1,,,,,,,,True\n"
     res = post(client, "sensor-readings", text)
     assert "'nope' is not a device in your cluster" in res.json()["detail"]["errors"][0]["error"]
+
+
+@pytest.mark.parametrize("cell,why", [
+    ("3000000000", "out of int4 range"),
+    ("99999999999999999999", "way out of int4 range"),
+    ("\u00b2", "'\u00b2'.isdigit() is True but int('\u00b2') raises"),
+    ("1\u00b2", "ascii digit plus a unicode one"),
+])
+def test_unqueryable_device_id_is_a_row_error_not_a_500(client, as_user, world,
+                                                        db_session, cell, why):
+    """Device.id is Integer and SQLAlchemy does not coerce binds.
+
+    Any cell that str.isdigit() lets through but Postgres cannot accept as an
+    integer used to reach `Device.id.in_(...)` as text and raise a DataError
+    there -> unhandled 500. These must be ordinary row errors. SQLite compares
+    text to an integer column without complaint, which is why this assertion
+    passes here either way; it exists to catch the regression on Postgres.
+    """
+    as_user(world["super"])
+    text = SENSOR_HEADER + f"\n,2026-03-01T12:00:00Z,{cell},,,,,1,,,,,,,,True\n"
+    res = post(client, "sensor-readings", text)
+    assert res.status_code == 422, why
+    errors = res.json()["detail"]["errors"]
+    assert len(errors) == 1 and res.json()["detail"]["error_count"] == 1, errors
+    assert f"device_id: '{cell}' is not a device in your cluster" == errors[0]["error"]
+    assert db_session.query(SensorDeviceReading).count() == 0
+
+
+@pytest.mark.parametrize("pad", ["0", "00", "000"])
+def test_zero_padded_device_id_imports(client, as_user, world, db_session, pad):
+    """A zero-padded device_id must resolve to the same device as a plain one.
+
+    The bulk prefetch binds int(cell) and stores the device under str(d.id) --
+    canonical "1" -- so looking the row up by the raw cell text made every
+    padded row fail as "not a device" and the file imported nothing: silent,
+    and the error message pointed at the wrong thing. Both sides now go through
+    imports._id_key.
+    """
+    as_user(world["super"])
+    device = world["d1"]
+    text = SENSOR_HEADER + f"\n,2026-03-01T12:00:00Z,{pad}{device.id},,,,,1,,,,,,,,True\n"
+    res = post(client, "sensor-readings", text)
+    assert res.status_code == 200, res.json()
+    rows = db_session.query(SensorDeviceReading).all()
+    assert len(rows) == 1 and rows[0].device_id == device.id
 
 
 def test_batch_list_and_delete_scoped(client, as_user, world, db_session):
@@ -331,7 +395,7 @@ def test_reimport_skips_exact_duplicates(client, as_user, world, db_session):
                       (world["d1"], "2026-03-01T13:00:00Z", "", "False"))
     assert post(client, "sensor-readings", text).json()["rows_skipped"] == 0
     # Same device + timestamp but a different value is not a duplicate.
-    text2 = text + f",2026-03-01T12:00:00Z,{world['d1'].device_uuid},,,,,9.9,,,,,,,,True\n"
+    text2 = text + f",2026-03-01T12:00:00Z,{world['d1'].id},,,,,9.9,,,,,,,,True\n"
     body = post(client, "sensor-readings", text2).json()
     assert (body["rows_skipped"], body["rows_to_import"], body["skipped_rows"]) == (2, 1, [2, 3])
     assert db_session.query(SensorDeviceReading).count() == 3
@@ -461,7 +525,7 @@ def test_device_sent_empty_age_group_round_trips_and_reimport_skips(client, as_u
 
 def test_lone_quote_from_old_exports_imports_as_empty(client, as_user, world, db_session):
     as_user(world["admin"])
-    text = MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].device_uuid},,,,,1,2026-03-01T12:00:00Z,x,aedes,',female\n"
+    text = MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].id},,,,,1,2026-03-01T12:00:00Z,x,aedes,',female\n"
     assert post(client, "mosquito-events", text).status_code == 200
     assert db_session.query(MosquitoIndividualReading).one().age_group == ""
 
@@ -523,12 +587,12 @@ def test_same_time_different_values_reported_as_conflict(client, as_user, world,
 
 
 def _full_sensor(device, battery):
-    return FULL_SENSOR_HEADER + f"\n,2026-03-01T12:00:00Z,{device.device_uuid},,,,,,,,,,,,,True,{battery}\n"
+    return FULL_SENSOR_HEADER + f"\n,2026-03-01T12:00:00Z,{device.id},,,,,,,,,,,,,True,{battery}\n"
 
 
 def _full_mosquito(device, p):
     ts = "2026-03-01T12:00:00Z"
-    return FULL_MOSQUITO_HEADER + f"\n,{ts},{device.device_uuid},,,,,1,{ts},,aedes,,female,{p}\n"
+    return FULL_MOSQUITO_HEADER + f"\n,{ts},{device.id},,,,,1,{ts},,aedes,,female,{p}\n"
 
 
 @pytest.mark.parametrize("stored, again, skipped", [
@@ -561,7 +625,7 @@ def test_reimport_p_mosq_duplicate_or_conflict(client, as_user, world, db_sessio
 def test_old_file_reimport_over_stored_values_is_duplicate(client, as_user, world, db_session):
     as_user(world["admin"])
     post(client, "mosquito-events", _full_mosquito(world["d1"], "0.9"))
-    old = MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].device_uuid},,,,,1,2026-03-01T12:00:00Z,,aedes,,female\n"
+    old = MOSQUITO_HEADER + f"\n,2026-03-01T12:00:00Z,{world['d1'].id},,,,,1,2026-03-01T12:00:00Z,,aedes,,female\n"
     body = post(client, "mosquito-events", old).json()
     assert (body["rows_skipped"], body["conflict_count"]) == (1, 0)
 

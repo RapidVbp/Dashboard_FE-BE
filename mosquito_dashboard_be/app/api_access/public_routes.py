@@ -62,7 +62,7 @@ _active_exports = 0
 def list_sensor_readings(
     session: Session = Depends(get_db),
     principal=Depends(get_api_key_principal),
-    device_uuid: Optional[List[str]] = Query(default=None, description="Repeatable device UUID filter"),
+    device_id: Optional[List[int]] = Query(default=None, description="Repeatable device id filter (Device.id, as returned by /devices)"),
     cluster_id: Optional[List[int]] = Query(default=None, description="Repeatable cluster filter (intersected with your scope)"),
     region: Optional[List[str]] = Query(default=None, description="Repeatable region filter"),
     start_date: Optional[datetime] = Query(default=None, description="Inclusive UTC lower bound"),
@@ -77,7 +77,7 @@ def list_sensor_readings(
     field_names = parse_fields(fields, SENSOR_READING_COLUMNS)
     stmt = sensor_readings_stmt(
         allowed, field_names,
-        device_uuids=device_uuid, regions=region,
+        device_ids=device_id, regions=region,
         start_date=start_date, end_date=end_date,
     )
     # Keyset columns are always selected internally; fields= only trims output.
@@ -96,7 +96,7 @@ def list_sensor_readings(
 def list_mosquito_events(
     session: Session = Depends(get_db),
     principal=Depends(get_api_key_principal),
-    device_uuid: Optional[List[str]] = Query(default=None),
+    device_id: Optional[List[int]] = Query(default=None, description="Repeatable device id filter"),
     cluster_id: Optional[List[int]] = Query(default=None),
     region: Optional[List[str]] = Query(default=None),
     start_date: Optional[datetime] = Query(default=None),
@@ -115,7 +115,7 @@ def list_mosquito_events(
     field_names = parse_fields(fields, MOSQUITO_EVENT_COLUMNS)
     stmt = mosquito_events_stmt(
         allowed, field_names,
-        device_uuids=device_uuid, regions=region,
+        device_ids=device_id, regions=region,
         start_date=start_date, end_date=end_date,
         species=species, genus=genus, sex=sex, age_group=age_group,
     )
@@ -138,7 +138,7 @@ def list_devices(
     principal=Depends(get_api_key_principal),
     cluster_id: Optional[List[int]] = Query(default=None),
     region: Optional[List[str]] = Query(default=None),
-    search: Optional[str] = Query(default=None, description="Matches name, UUID, region, community"),
+    search: Optional[str] = Query(default=None, description="Matches name, region, community"),
     sort: Literal["created_at", "name", "last_activity", "total_mosquito_count"] = Query(default="created_at"),
     order: Literal["asc", "desc"] = Query(default="desc"),
     fields: Optional[str] = Query(default=None),
@@ -212,7 +212,7 @@ def export_data(
     principal=Depends(get_api_key_principal_export),
     dataset: Literal["sensor-readings", "mosquito-events", "devices"] = Query(...),
     format: Literal["csv", "jsonl"] = Query(default="csv"),
-    device_uuid: Optional[List[str]] = Query(default=None),
+    device_id: Optional[List[int]] = Query(default=None, description="Repeatable device id filter"),
     cluster_id: Optional[List[int]] = Query(default=None),
     region: Optional[List[str]] = Query(default=None),
     start_date: Optional[datetime] = Query(default=None),
@@ -229,13 +229,13 @@ def export_data(
     if dataset == "sensor-readings":
         field_names = parse_fields(fields, SENSOR_READING_COLUMNS)
         stmt = sensor_readings_stmt(
-            allowed, field_names, device_uuids=device_uuid, regions=region,
+            allowed, field_names, device_ids=device_id, regions=region,
             start_date=start_date, end_date=end_date,
         ).order_by(SensorDeviceReading.timestamp.asc(), SensorDeviceReading.id.asc())
     elif dataset == "mosquito-events":
         field_names = parse_fields(fields, MOSQUITO_EVENT_COLUMNS)
         stmt = mosquito_events_stmt(
-            allowed, field_names, device_uuids=device_uuid, regions=region,
+            allowed, field_names, device_ids=device_id, regions=region,
             start_date=start_date, end_date=end_date,
             species=species, genus=genus, sex=sex, age_group=age_group,
         ).order_by(MosquitoEvent.timestamp.asc(), MosquitoEvent.id.asc())

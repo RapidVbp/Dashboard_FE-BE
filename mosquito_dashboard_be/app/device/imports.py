@@ -4,8 +4,10 @@ SUPER_ADMIN: all). USER/GUEST: 403.
 Format = the public API export (GET /api/v1/export?format=csv) for the same
 dataset: same column names, raw values, ISO-8601 UTC timestamps. The
 informational columns (id, device_name, region, community, cluster_id) may be
-present and are ignored — the device is identified by device_uuid alone, and
-ids are assigned fresh. So are excluded / exclusion_reason: an exclusion is
+present and are ignored — the device is identified by device_id alone (files
+exported while the public API still published device_uuid are still accepted,
+by that column), and ids are assigned fresh. So are excluded /
+exclusion_reason: an exclusion is
 never imported (there is no excluder), the imported row is included. Timestamps
 are stored exactly as in the file, future ones included (a device clock
 running ahead; ingest keeps those too). battery_pct / p_mosq were added to the export later and
@@ -67,6 +69,11 @@ IGNORED_COLUMNS = {"id", "device_name", "region", "community", "cluster_id",
 # file re-imported over rows that carry these values is still a duplicate); a
 # non-blank one must equal the stored value, else the row is a conflict.
 OPTIONAL_COLUMNS = {"battery_pct", "p_mosq"}
+# The column that identifies the device, in preference order. Current exports
+# carry device_id; files exported while the public API still published
+# device_uuid carry that instead and must keep importing. Exactly one is
+# needed; if both are present device_id wins and device_uuid is ignored.
+DEVICE_KEY_COLUMNS = ("device_id", "device_uuid")
 SENSOR_FLOATS = [
     "external_temperature", "internal_temperature", "external_humidity", "internal_humidity",
     "external_pressure", "internal_pressure", "external_light", "battery_voltage",
@@ -75,12 +82,33 @@ SENSOR_FLOATS = [
 MOSQUITO_STRINGS = {"species": 250, "genus": 250, "age_group": 50, "sex": 50}
 
 EXPORT_COLUMNS = {SENSOR: list(SENSOR_READING_COLUMNS), MOSQUITO: list(MOSQUITO_EVENT_COLUMNS)}
-REQUIRED_COLUMNS = {k: [c for c in v if c not in IGNORED_COLUMNS | OPTIONAL_COLUMNS]
+REQUIRED_COLUMNS = {k: [c for c in v if c not in IGNORED_COLUMNS | OPTIONAL_COLUMNS | set(DEVICE_KEY_COLUMNS)]
                     for k, v in EXPORT_COLUMNS.items()}
 
 
 class RowError(Exception):
     pass
+
+
+def _id_key(value: str) -> Optional[str]:
+    """Canonical dict key for a `device_id` cell, or None if it cannot be one.
+
+    Used by BOTH the bulk prefetch and the per-row lookup so they agree: "0001"
+    and "1" must land on the same key, or every zero-padded row fails as "not a
+    device" and the import silently writes nothing.
+
+    Rejecting (None) rather than raising keeps a malformed cell an ordinary row
+    error. Two classes of cell would otherwise reach a Postgres int4 column and
+    raise DataError — an unhandled 500:
+      * non-ASCII digits ("²", "٣"), where str.isdigit() is True but int()
+        raises "invalid input syntax for type integer" — hence isascii();
+      * values over int4, e.g. "3000000000" — hence the 9-digit cap, which is
+        obviously under 2_147_483_647. Ids come from a serial starting at 1, so
+        the 10-digit band this also rejects is unreachable.
+    SQLite compares text to an integer column without complaint, which is why
+    the suite never saw this; production is Postgres.
+    """
+    return str(int(value)) if value.isascii() and value.isdigit() and len(value) <= 9 else None
 
 
 # ── Cell parsing (inverse of public_routes._csv_escape / serialize_value) ────
@@ -283,8 +311,11 @@ def validate(session: Session, user: UserResponse, kind: str, body: bytes) -> tu
     except csv.Error as exc:
         raise HTTPException(422, f"CSV could not be parsed (line {reader.line_num}): {exc}")
     reader.fieldnames = header_clean
-    unknown = sorted(set(header_clean) - set(EXPORT_COLUMNS[kind]))
+    unknown = sorted(set(header_clean) - set(EXPORT_COLUMNS[kind]) - set(DEVICE_KEY_COLUMNS))
     missing = [c for c in REQUIRED_COLUMNS[kind] if c not in header_clean]
+    device_key = next((c for c in DEVICE_KEY_COLUMNS if c in header_clean), None)
+    if device_key is None:
+        missing.insert(0, DEVICE_KEY_COLUMNS[0])
     if unknown or missing or len(set(header_clean)) != len(header_clean):
         raise HTTPException(422, {
             "message": "CSV header does not match the export format",
@@ -303,11 +334,21 @@ def validate(session: Session, user: UserResponse, kind: str, body: bytes) -> tu
     if not raw_rows:
         raise HTTPException(422, "File has no data rows")
 
+    # Keyed by the cell text, so a malformed id is just "not a device" (a row
+    # error) instead of a failed query.
     devices: dict[str, Device] = {}
-    uuid_list = sorted({(r.get("device_uuid") or "").strip() for r in raw_rows})
-    for i in range(0, len(uuid_list), _CHUNK):
-        for d in session.query(Device).filter(Device.device_uuid.in_(uuid_list[i:i + _CHUNK])):
-            devices[d.device_uuid] = d
+    cells_seen = sorted({(r.get(device_key) or "").strip() for r in raw_rows})
+    by_id = device_key == "device_id"
+    column = Device.id if by_id else Device.device_uuid
+    # Bind real ints, not the cell text — see _id_key for why.
+    # Both the prefetch and the per-row lookup go through _id_key, so "0001"
+    # and "1" land on the same key. Keying the prefetch on str(d.id) while
+    # looking up the raw cell made every zero-padded row fail as "not a
+    # device" and imported nothing.
+    wanted = [int(k) for k in map(_id_key, cells_seen) if k is not None] if by_id else cells_seen
+    for i in range(0, len(wanted), _CHUNK):
+        for d in session.query(Device).filter(column.in_(wanted[i:i + _CHUNK])):
+            devices[str(d.id) if by_id else d.device_uuid] = d
 
     parse = parse_sensor_row if kind == SENSOR else parse_mosquito_row
     errors, parsed = [], []
@@ -319,13 +360,15 @@ def validate(session: Session, user: UserResponse, kind: str, body: bytes) -> tu
             if nul:
                 raise RowError(f"{nul}: contains a NUL (\\x00) character")
             cells = {k: _cell(v) for k, v in raw.items()}
-            cells["device_uuid"] = cells["device_uuid"].strip()
-            device = devices.get(cells["device_uuid"])
+            cells[device_key] = cells[device_key].strip()
+            # Same canonicalisation as the prefetch; None -> the row error below.
+            lookup = _id_key(cells[device_key]) if by_id else cells[device_key]
+            device = devices.get(lookup) if lookup is not None else None
             # One message for unknown and out-of-scope: don't reveal which.
             # An admin with no cluster owns nothing (never "NULL == NULL").
             if device is None or not (is_super_admin(user) or
                                       (user.cluster_id is not None and device.cluster_id == user.cluster_id)):
-                raise RowError(f"device_uuid: '{cells['device_uuid']}' is not a device in your cluster")
+                raise RowError(f"{device_key}: '{cells[device_key]}' is not a device in your cluster")
             parsed.append((row_number, device, parse(cells)))
         except RowError as exc:
             errors.append({"row": row_number, "error": str(exc)})

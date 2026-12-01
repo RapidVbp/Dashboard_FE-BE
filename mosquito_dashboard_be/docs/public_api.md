@@ -41,7 +41,7 @@ owner, or changing their cluster takes effect immediately.
 
 | Parameter | Applies to | Description |
 |---|---|---|
-| `device_uuid` | readings, events, export | Repeatable: `?device_uuid=A&device_uuid=B` |
+| `device_id` | readings, events, export | Integer `Device.id` (the `id` column of `/devices`). Repeatable: `?device_id=1&device_id=2` |
 | `cluster_id` | all | Repeatable; intersected with your scope (out-of-scope ids yield nothing) |
 | `region` | all | Repeatable region name filter |
 | `start_date` / `end_date` | readings, events, export | Inclusive UTC bounds, ISO-8601 (`2026-01-31T00:00:00`) |
@@ -53,7 +53,7 @@ owner, or changing their cluster takes effect immediately.
 | `sort` | devices | `created_at`, `name`, `last_activity`, `total_mosquito_count` |
 | `species`, `genus` | events, export | Case-insensitive substring match |
 | `sex`, `age_group` | events, export | Exact match |
-| `search` | devices | Matches name, UUID, region, community |
+| `search` | devices | Matches name, region, community |
 
 All timestamps in responses are UTC with an explicit `Z` suffix.
 
@@ -81,7 +81,7 @@ Walk a month of readings for two devices, temperature only:
 
 ```bash
 curl -H "X-API-Key: $KEY" \
-  "$BASE/api/v1/sensor-readings?device_uuid=AI4PEP_1&device_uuid=AI4PEP_2&start_date=2026-06-01T00:00:00&end_date=2026-07-01T00:00:00&fields=timestamp,device_uuid,external_temperature&order=asc&limit=500"
+  "$BASE/api/v1/sensor-readings?device_id=1&device_id=2&start_date=2026-06-01T00:00:00&end_date=2026-07-01T00:00:00&fields=timestamp,device_id,external_temperature&order=asc&limit=500"
 ```
 
 Female Aedes detections:
@@ -133,6 +133,11 @@ while True:
 - `battery_pct` (sensor-readings) and `p_mosq` (mosquito-events) were
   appended later, so files exported before them lack them. The dashboard's
   CSV import accepts files with or without these two columns.
+- Devices are identified by the integer `device_id` (`Device.id`) in every
+  dataset and filter. The UUID printed on the trap hardware is not exposed by
+  this API: it is what the traps authenticate their uplinks with. The
+  dashboard's CSV import reads `device_id`, and still accepts a `device_uuid`
+  column from files exported before this change.
 - `excluded` and `exclusion_reason` are the LAST two columns of
   sensor-readings and mosquito-events (in the list endpoints too). An admin
   may exclude a bad reading or detection from analysis: the row is still

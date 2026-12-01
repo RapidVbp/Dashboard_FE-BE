@@ -20,17 +20,17 @@ const td = 'px-4 py-2 text-sm text-gray-700'
 // Values follow the import rules in the backend's app/device/imports.py.
 const EXAMPLE_ROWS: Record<ImportKind, Record<string, string>[]> = {
   'sensor-readings': [
-    { timestamp: '2026-05-01T12:00:00Z', device_uuid: 'YOUR_DEVICE_UUID', external_temperature: '27.8', internal_temperature: '29.4',
+    { timestamp: '2026-05-01T12:00:00Z', device_id: 'YOUR_DEVICE_ID', external_temperature: '27.8', internal_temperature: '29.4',
       external_humidity: '78.5', internal_humidity: '45.8', external_pressure: '1010.2', internal_pressure: '1012.3',
       external_light: '', battery_voltage: '12.6', trap_status: 'ON', battery_pct: '100' },
-    { timestamp: '2026-05-01T12:30:00Z', device_uuid: 'YOUR_DEVICE_UUID', external_temperature: '28.1', internal_temperature: '29.9',
+    { timestamp: '2026-05-01T12:30:00Z', device_id: 'YOUR_DEVICE_ID', external_temperature: '28.1', internal_temperature: '29.9',
       external_humidity: '77.0', internal_humidity: '46.1', external_pressure: '1010.0', internal_pressure: '1012.1',
       external_light: '', battery_voltage: '12.5', trap_status: 'OFF', battery_pct: '98' },
   ],
   'mosquito-events': [
-    { timestamp: '2026-05-01T12:00:00Z', device_uuid: 'YOUR_DEVICE_UUID', count: '1', detection_timestamp: '2026-05-01T11:59:00Z',
+    { timestamp: '2026-05-01T12:00:00Z', device_id: 'YOUR_DEVICE_ID', count: '1', detection_timestamp: '2026-05-01T11:59:00Z',
       species: 'Aedes aegypti', genus: 'Aedes', age_group: 'young (less than 7 days)', sex: 'female', p_mosq: '0.87' },
-    { timestamp: '2026-05-01T12:05:00Z', device_uuid: 'YOUR_DEVICE_UUID', count: '1', detection_timestamp: '2026-05-01T12:04:00Z',
+    { timestamp: '2026-05-01T12:05:00Z', device_id: 'YOUR_DEVICE_ID', count: '1', detection_timestamp: '2026-05-01T12:04:00Z',
       species: 'Culex quinquefasciatus', genus: 'Culex', age_group: '', sex: 'male', p_mosq: '0.92' },
   ],
 }
@@ -113,7 +113,7 @@ function Requirements({ kind }: { kind: ImportKind }) {
         <ChevronDown size={16} className="transition-transform group-open:rotate-180" /> File requirements
       </summary>
       <ul className="mt-2 ml-5 list-disc space-y-1">
-        <li>Replace <code className="font-mono text-xs">YOUR_DEVICE_UUID</code> with the device UUID of a device in your cluster.</li>
+        <li>Replace <code className="font-mono text-xs">YOUR_DEVICE_ID</code> with the numeric id of a device in your cluster (the <code className="font-mono text-xs">id</code> shown on the device page).</li>
         <li>Times need a timezone, e.g. <code className="font-mono text-xs">2026-05-01T12:00:00Z</code>.</li>
         <li>Leave a measurement empty if there is no value.{optional.length > 0 && <> <code className="font-mono text-xs">{optional.join(', ')}</code> is optional.</>}</li>
         <li>Battery % must be a whole number from 0 to 100, and confidence 0 to 1.</li>

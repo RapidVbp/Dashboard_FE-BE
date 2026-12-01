@@ -15,13 +15,13 @@ export const KIND_LABELS: Record<ImportKind, string> = {
 // app/api_access/queries.py (the export column order).
 export const EXPORT_COLUMNS: Record<ImportKind, string[]> = {
   "sensor-readings": [
-    "id", "timestamp", "device_uuid", "device_name", "region", "community", "cluster_id",
+    "id", "timestamp", "device_id", "device_name", "region", "community", "cluster_id",
     "external_temperature", "internal_temperature", "external_humidity", "internal_humidity",
     "external_pressure", "internal_pressure", "external_light", "battery_voltage", "trap_status",
     "battery_pct", "excluded", "exclusion_reason",
   ],
   "mosquito-events": [
-    "id", "timestamp", "device_uuid", "device_name", "region", "community", "cluster_id",
+    "id", "timestamp", "device_id", "device_name", "region", "community", "cluster_id",
     "count", "detection_timestamp", "species", "genus", "age_group", "sex",
     "p_mosq", "excluded", "exclusion_reason",
   ],

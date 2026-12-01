@@ -34,7 +34,7 @@ from app.device.models import (
 SENSOR_READING_COLUMNS = {
     "id": SensorDeviceReading.id,
     "timestamp": SensorDeviceReading.timestamp,
-    "device_uuid": Device.device_uuid,
+    "device_id": Device.id,
     "device_name": Device.name,
     "region": Device.region,
     "community": Device.community,
@@ -60,7 +60,7 @@ SENSOR_READING_COLUMNS = {
 MOSQUITO_EVENT_COLUMNS = {
     "id": MosquitoEvent.id,
     "timestamp": MosquitoEvent.timestamp,
-    "device_uuid": Device.device_uuid,
+    "device_id": Device.id,
     "device_name": Device.name,
     "region": Device.region,
     "community": Device.community,
@@ -78,7 +78,6 @@ MOSQUITO_EVENT_COLUMNS = {
 
 DEVICE_COLUMNS = {
     "id": Device.id,
-    "device_uuid": Device.device_uuid,
     "name": Device.name,
     "description": Device.description,
     "region": Device.region,
@@ -189,7 +188,7 @@ def apply_keyset(stmt: Select, ts_col, id_col, order: str, cursor: Optional[str]
 def sensor_readings_stmt(
     allowed: Optional[set[int]],
     field_names: list[str],
-    device_uuids: Optional[Sequence[str]] = None,
+    device_ids: Optional[Sequence[int]] = None,
     regions: Optional[Sequence[str]] = None,
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
@@ -200,8 +199,8 @@ def sensor_readings_stmt(
         .where(LIVE_SENSOR_READING)
     )
     stmt = apply_scope(stmt, allowed)
-    if device_uuids:
-        stmt = stmt.where(Device.device_uuid.in_(device_uuids))
+    if device_ids:
+        stmt = stmt.where(Device.id.in_(device_ids))
     if regions:
         stmt = stmt.where(Device.region.in_(regions))
     if start_date:
@@ -214,7 +213,7 @@ def sensor_readings_stmt(
 def mosquito_events_stmt(
     allowed: Optional[set[int]],
     field_names: list[str],
-    device_uuids: Optional[Sequence[str]] = None,
+    device_ids: Optional[Sequence[int]] = None,
     regions: Optional[Sequence[str]] = None,
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
@@ -224,8 +223,8 @@ def mosquito_events_stmt(
     age_group: Optional[str] = None,
 ) -> Select:
     # Event ⟕ individual reading (true 1:1 via unique batch_id) ⟗ device, as
-    # one flat row. Explicit joins — never the lazy-loading device_uuid
-    # property on the ORM model, which costs two queries per row.
+    # one flat row. Explicit joins — never the lazy-loading device
+    # relationship on the ORM model, which costs two queries per row.
     stmt = (
         select(*[MOSQUITO_EVENT_COLUMNS[f] for f in field_names])
         .join(Device, MosquitoEvent.device_id == Device.id)
@@ -236,8 +235,8 @@ def mosquito_events_stmt(
         .where(LIVE_MOSQUITO_EVENT)
     )
     stmt = apply_scope(stmt, allowed)
-    if device_uuids:
-        stmt = stmt.where(Device.device_uuid.in_(device_uuids))
+    if device_ids:
+        stmt = stmt.where(Device.id.in_(device_ids))
     if regions:
         stmt = stmt.where(Device.region.in_(regions))
     if start_date:
@@ -269,7 +268,6 @@ def devices_stmt(
         like = f"%{search}%"
         stmt = stmt.where(
             Device.name.ilike(like)
-            | Device.device_uuid.ilike(like)
             | Device.region.ilike(like)
             | Device.community.ilike(like)
         )
