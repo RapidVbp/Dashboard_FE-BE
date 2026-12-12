@@ -195,9 +195,15 @@ function Sidebar() {
     return () => desktop.removeEventListener('change', onChange)
   }, [closeSidebar])
 
-  // Close the mobile drawer whenever the route changes.
+  // Close the mobile drawer whenever the route changes. If it was open (the
+  // user picked a link in it), the focused link is about to vanish: move focus
+  // to the new page instead. rAF: <main> is inert until the close commits.
   React.useEffect(() => {
+    const wasOpen = useUiStore.getState().isSidebarOpen
     closeSidebar()
+    if (wasOpen) {
+      requestAnimationFrame(() => document.getElementById('main')?.focus({ preventScroll: true }))
+    }
   }, [pathname, closeSidebar])
 
   return (

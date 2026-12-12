@@ -16,11 +16,15 @@
 
 /* Keyboard focus ring. Unlayered, so it beats Tailwind's (layered) outline-none
    utilities. Text fields are left out: they already show focus with their
-   border, and match :focus-visible on mouse clicks too. Dark surfaces set
+   border, and match :focus-visible on mouse clicks too. <main> is only focused
+   from code (skip link, drawer navigation) and is not a control. Dark surfaces set
    --focus-ring; clipped (overflow-hidden) containers set --focus-offset. */
-:focus-visible:not(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) {
+:focus-visible:not(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea, main) {
   outline: 2px solid var(--focus-ring, #1565C0);
   outline-offset: var(--focus-offset, 2px);
+}
+main:focus {
+  outline: none; /* also suppress the browser's default ring on the page container */
 }
 
 @media (prefers-reduced-motion: reduce) {
