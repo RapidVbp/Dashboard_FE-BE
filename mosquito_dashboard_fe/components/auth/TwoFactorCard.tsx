@@ -81,7 +81,7 @@ export default function TwoFactorCard() {
         </p>
       )}
       <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-        <input
+        <input aria-label="Current password"
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -98,8 +98,9 @@ export default function TwoFactorCard() {
           {setTwoFactor.isPending ? "Saving…" : enabled ? "Turn off" : "Turn on"}
         </button>
       </div>
-      {error && <p className="text-xs text-red-600">{error}</p>}
-      {notice && <p className="text-xs text-green-600">{notice}</p>}
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+      {notice && <p aria-hidden="true" className="text-xs text-green-600">{notice}</p>}
+      <span role="status" className="sr-only">{notice ?? ""}</span>
     </div>
   );
 }

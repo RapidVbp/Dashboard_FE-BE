@@ -162,7 +162,7 @@ function DevicesPage() {
 
               <div className='relative w-full sm:w-[350px] text-sm'>
                   <Search strokeWidth={1.5} size={20} className='absolute left-2 top-1/2 -translate-y-1/2 text-gray-500' />
-                  <input
+                  <input aria-label="Search devices"
                       type='search'
                       value={searchValue}
                       onChange={(e) => setSearchValue(e.target.value)}
@@ -171,7 +171,7 @@ function DevicesPage() {
                   />
               </div>
 
-              <input
+              <input aria-label="Created after"
                 type='date'
                 value={createdAfter}
                 onChange={(e) => setCreatedAfter(e.target.value)}
@@ -244,7 +244,7 @@ function DevicesPage() {
                     <div className='grid grid-cols-2 gap-3'>
                       <div className='flex flex-col gap-1'>
                         <label className='text-[11px] text-gray-500 px-1'>Latitude</label>
-                        <input
+                        <input aria-label="Latitude"
                           type='number'
                           value={latitude}
                           onChange={(e) => setLatitude(e.target.value)}
@@ -254,7 +254,7 @@ function DevicesPage() {
                       </div>
                       <div className='flex flex-col gap-1'>
                         <label className='text-[11px] text-gray-500 px-1'>Longitude</label>
-                        <input
+                        <input aria-label="Longitude"
                           type='number'
                           value={longitude}
                           onChange={(e) => setLongitude(e.target.value)}
@@ -264,7 +264,7 @@ function DevicesPage() {
                       </div>
                       <div className='flex flex-col gap-1'>
                         <label className='text-[11px] text-gray-500 px-1'>Min count</label>
-                        <input
+                        <input aria-label="Min count"
                           type='number'
                           min={0}
                           value={minCount}
@@ -275,7 +275,7 @@ function DevicesPage() {
                       </div>
                       <div className='flex flex-col gap-1'>
                         <label className='text-[11px] text-gray-500 px-1'>Max count</label>
-                        <input
+                        <input aria-label="Max count"
                           type='number'
                           min={0}
                           value={maxCount}

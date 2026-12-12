@@ -1,5 +1,5 @@
 'use client'
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import { useAlertSettings, useUpdateAlertSettings } from '@/hooks/notification'
 import { useRole } from '@/hooks/useRole'
@@ -27,6 +27,8 @@ export default function AlertSettingsCard() {
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(savedTimer.current), [])
 
   // Reset the draft whenever a new settings object arrives (adjusted during
   // render, per https://react.dev/learn/you-might-not-need-an-effect).
@@ -59,7 +61,11 @@ export default function AlertSettingsCard() {
     }
     if (!Object.keys(changes).length) return
     update.mutate(changes, {
-      onSuccess: () => { setSaved(true); setTimeout(() => setSaved(false), 2000) },
+      onSuccess: () => {
+        setSaved(true)
+        clearTimeout(savedTimer.current)
+        savedTimer.current = setTimeout(() => setSaved(false), 2000)
+      },
       onError: (e) => setError(e instanceof Error ? e.message : 'Save failed'),
     })
   }
@@ -70,9 +76,10 @@ export default function AlertSettingsCard() {
         <h3 className="text-sm font-semibold text-gray-600 uppercase tracking-wide flex items-center gap-2">
           <SlidersHorizontal size={15} /> System Alert Thresholds
         </h3>
-        <span className={`text-xs font-semibold text-green-600 transition-opacity duration-500 ${saved ? 'opacity-100' : 'opacity-0'}`}>
+        <span aria-hidden="true" className={`text-xs font-semibold text-green-600 transition-opacity duration-500 ${saved ? 'opacity-100' : 'opacity-0'}`}>
           Saved
         </span>
+        <span role="status" className="sr-only">{saved ? 'Saved' : ''}</span>
       </div>
       <p className="text-xs text-gray-500 mb-4">
         These apply to everyone and take effect immediately. Personal thresholds can
@@ -102,7 +109,7 @@ export default function AlertSettingsCard() {
               )
             })}
           </div>
-          {error && <p className="text-xs text-red-600 mt-2">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-600 mt-2">{error}</p>}
           <button
             type="button"
             onClick={submit}

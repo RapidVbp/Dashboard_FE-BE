@@ -62,7 +62,7 @@ export default function MosquitoCountChart({ data = [], groupBy, onGroupByChange
           <p className="text-xs text-gray-400 mt-0.5">Detections by this trap over the selected period</p>
         </div>
 
-        <select
+        <select aria-label="Group by"
           value={groupBy}
           onChange={(e) => onGroupByChange(e.target.value as ChartGroupBy)}
           className="cursor-pointer appearance-none rounded-xl border border-gray-200 bg-white px-4 py-1.5 text-sm text-slate-900 outline-none focus:border-green-500"
@@ -79,7 +79,7 @@ export default function MosquitoCountChart({ data = [], groupBy, onGroupByChange
           <div className="h-full w-full animate-pulse rounded-xl bg-gray-100" />
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={zoom.data} margin={{ top: 10, right: 10, left: -10, bottom: 0 }} {...zoom.chartProps}>
+            <AreaChart aria-label="Mosquito Count Over Time. Detections by this trap over the selected period" data={zoom.data} margin={{ top: 10, right: 10, left: -10, bottom: 0 }} {...zoom.chartProps}>
               <defs>
                 <linearGradient id="mosquitoGreen" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#22c55e" stopOpacity={0.35} />

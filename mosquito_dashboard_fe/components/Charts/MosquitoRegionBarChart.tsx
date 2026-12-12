@@ -220,7 +220,7 @@ export default function MosquitoBarChart({
         </div>
 
         {!hideFilter && (
-          <select
+          <select aria-label="Time period"
             value={effectiveRange}
             onChange={(e) => {
               const next = e.target.value as RegionGroupBy;
@@ -252,7 +252,7 @@ export default function MosquitoBarChart({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={rows} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
+            <BarChart aria-label="Mosquito Presence by Region. Total mosquito detections in each monitored region" data={rows} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="4 6" vertical={false} stroke="#F1F1F1" />
               <XAxis
                 dataKey="region"

@@ -68,7 +68,7 @@ export default function AuditLogsPage() {
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">
-        <select
+        <select aria-label="Filter by action"
           value={action}
           onChange={(e) => { setAction(e.target.value); setPage(1) }}
           className="border border-gray-300 rounded-lg text-sm px-2 py-1.5"
@@ -78,7 +78,7 @@ export default function AuditLogsPage() {
             <option key={a} value={a}>{actionMeta(a).label}</option>
           ))}
         </select>
-        <input
+        <input aria-label="Filter by actor email"
           value={actorEmail}
           onChange={(e) => { setActorEmail(e.target.value); setPage(1) }}
           placeholder="Filter by actor email…"

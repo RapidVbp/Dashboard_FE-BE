@@ -317,7 +317,7 @@ function Dashboard() {
 	      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2 gap-4 w-full lg:w-[35%]">
 	          <div className="col-span-full flex items-center justify-between gap-2">
 	            <span className="text-base font-bold text-gray-700">Summary Cards</span>
-	            <select
+	            <select aria-label="Summary period"
 	              value={totalsGroupBy}
 	              onChange={(e) => setTotalsGroupBy(e.target.value as DashboardGroupBy)}
 	              className="border border-gray rounded-lg px-3 py-2 text-sm text-text-dark focus:ring-0 focus:outline-none bg-white focus:border-primary"

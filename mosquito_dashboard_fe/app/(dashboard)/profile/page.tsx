@@ -28,7 +28,12 @@ function Banner({ tone, children }: { tone: "error" | "success"; children: React
     tone === "error"
       ? "bg-red-50 border-red-200 text-red-700"
       : "bg-green-50 border-green-200 text-green-700";
-  return <div className={`rounded-md border text-sm px-3 py-2.5 ${styles}`}>{children}</div>;
+  // Errors are alerts (announced on insert); success is visual only, announced
+  // through an always-mounted status region next to it.
+  return (
+    <div role={tone === "error" ? "alert" : undefined} aria-hidden={tone === "success" ? true : undefined}
+      className={`rounded-md border text-sm px-3 py-2.5 ${styles}`}>{children}</div>
+  );
 }
 
 export default function ProfilePage() {
@@ -160,6 +165,7 @@ export default function ProfilePage() {
           </div>
           {profileError && <Banner tone="error">{profileError}</Banner>}
           {profileSaved && <Banner tone="success">Profile updated.</Banner>}
+          <span role="status" className="sr-only">{profileSaved ? "Profile updated." : ""}</span>
           <div>
             <label htmlFor="first_name" className="text-dark text-sm mb-2 font-medium block">First name</label>
             <input id="first_name" value={firstName} maxLength={50}

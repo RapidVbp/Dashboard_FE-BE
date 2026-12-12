@@ -170,7 +170,7 @@ function HistoricalDataPage() {
                 <div className='relative w-full sm:w-[350px] text-sm '>
                 <Search  strokeWidth={1.5} size={20} className='absolute left-1 top-1/2 -translate-y-1/2 text-gray-500' />
 
-                    <input
+                    <input aria-label="Search historical data"
                       type='search'
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
@@ -180,7 +180,7 @@ function HistoricalDataPage() {
                 </div>
 
                 <div className='flex flex-row gap-2 border border-gray w-full sm:w-auto bg-[#D0CECE]/20 px-4 rounded-lg items-center'>
-                    <input
+                    <input aria-label="Start date"
                       type='date'
                       value={startDate}
                       onChange={(e) => setStartDate(e.target.value)}
@@ -190,7 +190,7 @@ function HistoricalDataPage() {
                         <ArrowLeftRight size={16} strokeWidth={1.5} className='text-gray-500' />
                     </div>
 
-                    <input
+                    <input aria-label="End date"
                       type='date'
                       value={endDate}
                       onChange={(e) => setEndDate(e.target.value)}

@@ -81,7 +81,8 @@ function PreferenceRow({
       <div className="min-w-0">
         <p className="text-sm font-medium text-gray-800">{label}</p>
         <p className="text-xs text-gray-500 mt-0.5">{description}</p>
-        {message && <p className="text-xs text-amber-600 mt-1">{message}</p>}
+        {message && <p aria-hidden="true" className="text-xs text-amber-600 mt-1">{message}</p>}
+        <span role="status" className="sr-only">{message ?? ""}</span>
       </div>
       <Toggle checked={checked} onChange={onChange} disabled={disabled} label={label} />
     </div>
@@ -143,13 +144,14 @@ export default function NotificationPreferencesCard() {
           Notification Preferences
         </h3>
         <span
-          aria-live="polite"
+          aria-hidden="true"
           className={`text-xs font-semibold text-green-600 transition-opacity duration-500 ${
             showSaved ? "opacity-100" : "opacity-0"
           }`}
         >
           Saved
         </span>
+        <span role="status" className="sr-only">{showSaved ? "Saved" : ""}</span>
       </div>
 
       {isError ? (
@@ -292,7 +294,7 @@ function PersonalThresholds({
           </label>
         ))}
       </div>
-      {error && <p className="text-xs text-red-600 mt-2">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-600 mt-2">{error}</p>}
       <button
         type="button"
         onClick={submit}

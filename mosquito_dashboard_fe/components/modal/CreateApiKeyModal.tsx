@@ -124,7 +124,7 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
                 <label className="block text-sm font-medium text-gray-700 font-raleway mb-1.5">
                   Name <span className="text-red-500">*</span>
                 </label>
-                <input
+                <input aria-label="Name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -140,7 +140,7 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
                 <label className="block text-sm font-medium text-gray-700 font-raleway mb-1.5">
                   Description
                 </label>
-                <input
+                <input aria-label="Description"
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -154,7 +154,7 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
                 <label className="block text-sm font-medium text-gray-700 font-raleway mb-1.5">
                   Expires in (days)
                 </label>
-                <input
+                <input aria-label="Expires in (days)"
                   type="number"
                   value={expiresInDays}
                   onChange={(e) => setExpiresInDays(e.target.value)}
@@ -166,7 +166,7 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
               </div>
 
               {createMutation.isError && (
-                <p className="text-xs text-red-600 font-raleway">
+                <p role="alert" className="text-xs text-red-600 font-raleway">
                   {(createMutation.error as Error)?.message || "Failed to create API key"}
                 </p>
               )}

@@ -90,7 +90,7 @@ function ApisPage() {
         <div className='flex flex-col sm:flex-row gap-3 mt-4'>
           <div className='relative w-full sm:w-[300px] text-sm'>
             <Search strokeWidth={1.5} size={18} className='absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500' />
-            <input
+            <input aria-label="Search API keys"
               type='search'
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -98,7 +98,7 @@ function ApisPage() {
               className='w-full py-2 pr-3 pl-9 border border-gray-300 bg-[#D0CECE]/10 focus:ring-0 placeholder:text-xs text-sm focus:border-primary focus:outline-none rounded-lg'
             />
           </div>
-          <select
+          <select aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
             className='py-2 px-3 border border-gray-300 text-sm rounded-lg text-gray-700 focus:border-primary focus:outline-none'
@@ -108,7 +108,7 @@ function ApisPage() {
             <option value='revoked'>Revoked</option>
             <option value='expired'>Expired</option>
           </select>
-          <select
+          <select aria-label="Sort by"
             value={sort}
             onChange={(e) => setSort(e.target.value as typeof sort)}
             className='py-2 px-3 border border-gray-300 text-sm rounded-lg text-gray-700 focus:border-primary focus:outline-none'

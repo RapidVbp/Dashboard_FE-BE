@@ -93,7 +93,7 @@ export default function CorrelationChart({
         </div>
 
         {!hideFilter && (
-          <select
+          <select aria-label="Time period"
             value={effectiveRange}
             onChange={(e) => {
               const next = e.target.value as DashboardGroupBy;
@@ -128,7 +128,7 @@ export default function CorrelationChart({
           </div>
         ) : (
           <ResponsiveContainer>
-            <ComposedChart data={zoom.data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }} {...zoom.chartProps}>
+            <ComposedChart aria-label="Mosquito Count vs Temperature & Humidity. How mosquito counts track temperature and humidity over time" data={zoom.data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }} {...zoom.chartProps}>
               <CartesianGrid strokeDasharray="5 5" vertical={false} />
               <XAxis
                 dataKey="label"

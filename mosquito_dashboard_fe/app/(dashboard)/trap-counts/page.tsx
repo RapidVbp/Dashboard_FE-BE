@@ -119,8 +119,9 @@ function EntryForm() {
         </button>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {saved && <p className="text-sm text-green-700">Counts saved.</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {saved && <p aria-hidden="true" className="text-sm text-green-700">Counts saved.</p>}
+      <span role="status" className="sr-only">{saved ? 'Counts saved.' : ''}</span>
       <button type="submit" disabled={create.isPending}
         className="self-start text-sm px-4 py-2 rounded-lg bg-gray-900 text-white disabled:opacity-50">
         {create.isPending ? 'Saving…' : 'Save counts'}

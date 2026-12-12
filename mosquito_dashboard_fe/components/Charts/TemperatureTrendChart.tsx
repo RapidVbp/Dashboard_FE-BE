@@ -60,7 +60,7 @@ export default function TemperatureTrendChart({ data = [], groupBy, onGroupByCha
           <h2 className="text-base font-bold text-[#1a1a2e]">Temperature Trend</h2>
           <p className="text-xs text-gray-400 mt-0.5">Internal and external temperature readings over time</p>
         </div>
-        <select
+        <select aria-label="Group by"
           value={groupBy}
           onChange={(e) => onGroupByChange(e.target.value as ChartGroupBy)}
           className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 bg-white focus:outline-none cursor-pointer"
@@ -79,7 +79,7 @@ export default function TemperatureTrendChart({ data = [], groupBy, onGroupByCha
           <div className="h-full w-full animate-pulse rounded-xl bg-gray-100" />
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={zoom.data} margin={{ top: 20, right: 20, left: 10, bottom: 0 }} {...zoom.chartProps}>
+            <LineChart aria-label="Temperature Trend. Internal and external temperature readings over time" data={zoom.data} margin={{ top: 20, right: 20, left: 10, bottom: 0 }} {...zoom.chartProps}>
               <CartesianGrid vertical={false} stroke="#f0f0f0" strokeWidth={1} />
               <XAxis
                 dataKey="label"

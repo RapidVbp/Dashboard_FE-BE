@@ -394,7 +394,7 @@ export default function MapPage() {
             <div className="w-full sm:w-[280px]">
               <div className="flex items-center bg-white rounded-full shadow-lg px-4 py-2.5 gap-3">
                 <Search size={18} className="text-gray-400 shrink-0" />
-                <input
+                <input aria-label="Search devices"
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -405,7 +405,7 @@ export default function MapPage() {
                   <span className="text-xs text-gray-400 animate-pulse">Loading…</span>
                 )}
                 {query && (
-                  <button onClick={() => setQuery("")} className="text-gray-400 hover:text-gray-600 transition-colors p-2 -m-2 shrink-0">
+                  <button onClick={() => setQuery("")} aria-label="Clear search" className="text-gray-400 hover:text-gray-600 transition-colors p-2 -m-2 shrink-0">
                     <X size={16} />
                   </button>
                 )}
@@ -433,7 +433,7 @@ export default function MapPage() {
 
             {/* Created-after date */}
             <div className="w-full sm:w-[170px] relative">
-              <input
+              <input aria-label="Created after"
                 type="date"
                 value={createdAfter}
                 onChange={(e) => setCreatedAfter(e.target.value)}
@@ -539,16 +539,16 @@ export default function MapPage() {
                   Environmental range (latest reading; devices without one are hidden while set)
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <input type="number" placeholder="Temp ≥ °C" value={tempMin}
+                  <input aria-label="Minimum temperature (°C)" type="number" placeholder="Temp ≥ °C" value={tempMin}
                     onChange={(e) => setTempMin(e.target.value)}
                     className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full" />
-                  <input type="number" placeholder="Temp ≤ °C" value={tempMax}
+                  <input aria-label="Maximum temperature (°C)" type="number" placeholder="Temp ≤ °C" value={tempMax}
                     onChange={(e) => setTempMax(e.target.value)}
                     className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full" />
-                  <input type="number" placeholder="Humidity ≥ %" value={humidityMin}
+                  <input aria-label="Minimum humidity (%)" type="number" placeholder="Humidity ≥ %" value={humidityMin}
                     onChange={(e) => setHumidityMin(e.target.value)}
                     className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full" />
-                  <input type="number" placeholder="Humidity ≤ %" value={humidityMax}
+                  <input aria-label="Maximum humidity (%)" type="number" placeholder="Humidity ≤ %" value={humidityMax}
                     onChange={(e) => setHumidityMax(e.target.value)}
                     className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full" />
                 </div>

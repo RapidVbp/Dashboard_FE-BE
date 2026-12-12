@@ -445,7 +445,7 @@ export default function SensorDetailPage() {
                       ).then(eventsToRows)
                     }
                   />
-                  <select
+                  <select aria-label="Time range"
                     value={range}
                     onChange={(e) => setRange(e.target.value as MosquitoRange | "all")}
                     className="border border-gray-200 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-0  text-gray-700 bg-white y focus:border-primary outline-none"

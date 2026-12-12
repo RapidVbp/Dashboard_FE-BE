@@ -56,7 +56,7 @@ function ResearcherRequestsPage() {
 
               <div className='relative w-full sm:w-[350px] text-sm'>
                   <Search strokeWidth={1.5} size={20} className='absolute left-1 top-1/2 -translate-y-1/2 text-gray-500' />
-                  <input
+                  <input aria-label="Search researcher requests"
                       type='search'
                       value={searchValue}
                       onChange={(e) => setSearchValue(e.target.value)}

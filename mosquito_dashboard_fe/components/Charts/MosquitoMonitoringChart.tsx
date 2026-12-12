@@ -77,7 +77,7 @@ export default function MosquitoMonitoringChart({
         </div>
 
         {!hideFilter && (
-          <select
+          <select aria-label="Time period"
             value={groupBy}
             onChange={(e) => onGroupByChange?.(e.target.value as MonitoringGroupBy)}
             className="border border-gray rounded-lg px-3 py-2.5 text-sm text-text-dark focus:ring-0 focus:outline-none bg-white focus:border-primary"
@@ -106,7 +106,7 @@ export default function MosquitoMonitoringChart({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={zoom.data} {...zoom.chartProps}>
+            <AreaChart aria-label="Mosquito monitoring. Total mosquito detections across all traps over time" data={zoom.data} {...zoom.chartProps}>
               <defs>
                 <linearGradient id="mosquitoGradient" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#1565C0" stopOpacity={0.4} />

@@ -86,7 +86,7 @@ export default function MosquitoBreakdown({
             />
           )}
           {!hideFilter && (
-            <select
+            <select aria-label="Time period"
               value={groupBy}
               onChange={(e) => onGroupByChange?.(e.target.value as DashboardGroupBy) /* the <option>s are exactly DashboardGroupBy */}
               className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 focus:ring-2 focus:ring-primary/20 focus:outline-none bg-white focus:border-primary transition-all cursor-pointer"

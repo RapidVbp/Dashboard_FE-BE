@@ -157,8 +157,9 @@ export default function ForgotPasswordPage() {
           </div>
 
           {error && <Alert message={error} onClose={() => setError(null)} />}
+          <span role="status" className="sr-only">{notice && step !== "done" ? notice : ""}</span>
           {notice && step !== "done" && (
-            <div className="p-3 mb-4 text-sm rounded-md bg-blue-50 text-blue-700 border border-blue-100">
+            <div aria-hidden="true" className="p-3 mb-4 text-sm rounded-md bg-blue-50 text-blue-700 border border-blue-100">
               {notice}
             </div>
           )}

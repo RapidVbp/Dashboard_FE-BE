@@ -81,7 +81,7 @@ export default function MultiSelectDropdown({
           }
         }}
       >
-        <input
+        <input aria-label={label}
           ref={inputRef}
           type="text"
           value={query}

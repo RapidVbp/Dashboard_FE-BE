@@ -185,7 +185,7 @@ export default function SystemHealthPage() {
             <p className="text-xs text-gray-500">Messages received per hour, by type</p>
           </div>
           <div className="flex gap-2">
-            <select
+            <select aria-label="Device"
               className="border border-gray-300 rounded-lg text-sm px-2 py-1.5"
               value={deviceId ?? ''}
               onChange={(e) => setDeviceId(e.target.value ? Number(e.target.value) : undefined)}
@@ -214,7 +214,7 @@ export default function SystemHealthPage() {
             <Skeleton height="100%" />
           ) : (
             <ResponsiveContainer>
-              <BarChart data={chartData}>
+              <BarChart aria-label="Incoming data. Messages received per hour, by type" data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="hour" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
@@ -240,7 +240,7 @@ export default function SystemHealthPage() {
               Every ingest problem from the last 7 days (including invalid values), newest first
             </p>
           </div>
-          <select
+          <select aria-label="Problem type"
             className="border border-gray-300 rounded-lg text-sm px-2 py-1.5"
             value={errorType ?? ''}
             onChange={(e) => { setErrorType(e.target.value || undefined); setErrorPage(1) }}

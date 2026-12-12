@@ -197,7 +197,7 @@ function Report({ r }: { r: SurveillanceReport }) {
           <>
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={d.daily}>
+                <BarChart aria-label="Detections per day" data={d.daily}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="date" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
@@ -365,7 +365,7 @@ export default function ReportsPage() {
         <hr className="border-gray-200" />
 
         <div className="flex gap-2 justify-end items-center">
-          {pdfError && <span className="text-xs text-red-500">{pdfError}</span>}
+          {pdfError && <span role="alert" className="text-xs text-red-500">{pdfError}</span>}
           <button onClick={downloadPdf} disabled={!data || pdfBusy}
             className={`${control} flex items-center gap-2 disabled:opacity-40`}>
             <FileDown size={15} /> {pdfBusy ? 'Preparing…' : 'Download PDF'}

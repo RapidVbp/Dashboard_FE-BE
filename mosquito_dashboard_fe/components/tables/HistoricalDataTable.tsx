@@ -172,7 +172,7 @@ export default function HistoricalDataTable({
         <h2 className="text-base font-raleway font-semibold text-gray-900">{title}</h2>
         <div className="flex flex-wrap items-center gap-3">
           {isLoading && <span className="text-xs text-gray-400">Loading…</span>}
-          {!isLoading && error && <span className="text-xs text-red-500">Failed to load</span>}
+          {!isLoading && error && <span role="status" className="text-xs text-red-500">Failed to load</span>}
           <ColumnVisibilityDropdown
             columns={HISTORICAL_COLUMNS}
             selected={selected}

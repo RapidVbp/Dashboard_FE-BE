@@ -65,8 +65,9 @@ export default function GlobalTwoFactorCard() {
       >
         {setSettings.isPending ? "Saving…" : enabled ? "Turn off for everyone" : "Turn on for everyone"}
       </button>
-      {error && <p className="text-xs text-red-600">{error}</p>}
-      {notice && <p className="text-xs text-green-600">{notice}</p>}
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+      {notice && <p aria-hidden="true" className="text-xs text-green-600">{notice}</p>}
+      <span role="status" className="sr-only">{notice ?? ""}</span>
     </div>
   );
 }

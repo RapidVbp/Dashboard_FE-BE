@@ -48,7 +48,7 @@ export default function MosquitoGenderDistribution({
         </div>
 
         {!hideFilter && (
-          <select
+          <select aria-label="Time period"
             value={effectiveRange}
             onChange={(e) => {
               const next = e.target.value as GenderGroupBy;
@@ -108,7 +108,7 @@ export default function MosquitoGenderDistribution({
           {/* Pie Chart */}
           <div className="w-full max-w-[350px] h-[240px] sm:h-[400px] relative">
             <ResponsiveContainer>
-              <PieChart>
+              <PieChart aria-label="Mosquito Gender Distribution. Share of female vs male mosquitoes detected">
                 <Tooltip
                   formatter={(value?: number, name?: string) => {
                     const num = value ?? 0;

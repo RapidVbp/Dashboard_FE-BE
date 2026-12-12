@@ -118,7 +118,7 @@ export default function MosquitoTrendChart({
         </div>
 
         <div className="flex items-center gap-3">
-          <select
+          <select aria-label="Group by"
             value={groupBy}
             onChange={(e) => onGroupByChange(e.target.value as ChartGroupBy)}
             className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 bg-white focus:outline-none focus:border-gray-400 cursor-pointer"
@@ -142,7 +142,7 @@ export default function MosquitoTrendChart({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={zoom.data} margin={{ top: 20, right: 20, left: 20, bottom: 0 }} {...zoom.chartProps}>
+            <LineChart aria-label="Mosquito Count Trend By Age and Sex. Detections split by age group and sex over time" data={zoom.data} margin={{ top: 20, right: 20, left: 20, bottom: 0 }} {...zoom.chartProps}>
               <CartesianGrid vertical={false} stroke="#f0f0f0" strokeWidth={1} />
               <XAxis
                 dataKey="label"

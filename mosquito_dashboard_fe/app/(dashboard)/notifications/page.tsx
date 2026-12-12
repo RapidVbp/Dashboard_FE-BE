@@ -229,7 +229,7 @@ function NotificationsPage() {
         <div className='flex flex-col sm:flex-row sm:flex-wrap gap-3 sm:items-center mt-4'>
           <div className='relative w-full sm:w-[320px] text-sm'>
             <Search strokeWidth={1.5} size={20} className='absolute left-2 top-1/2 -translate-y-1/2 text-gray-500' />
-            <input
+            <input aria-label="Search notifications"
               type='search'
               value={searchValue}
               onChange={(e) => setSearchValue(e.target.value)}

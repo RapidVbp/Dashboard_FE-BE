@@ -116,7 +116,7 @@ export default function ExclusionControl({ kind, deviceUuid, rowId, excluded }: 
       <button type="button" onClick={close} disabled={mutation.isPending} className={`${btn} text-gray-500 hover:bg-gray-50`}>
         Cancel
       </button>
-      {mutation.error && <span className="w-full text-right text-xs text-red-500">{mutation.error.message}</span>}
+      {mutation.error && <span role="alert" className="w-full text-right text-xs text-red-500">{mutation.error.message}</span>}
     </form>
   );
 }

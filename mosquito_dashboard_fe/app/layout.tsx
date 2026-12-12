@@ -4,7 +4,7 @@ import QueryProvider from "./providers/QueryProvider";
 
 export const metadata: Metadata = {
   title: "Mosquito Dashboard",
-  description: "Next.js Dashboard",
+  description: "Mosquito surveillance dashboard: trap detections, sensor data and reports",
   icons: {
     icon: '/images/logo.png',
   },

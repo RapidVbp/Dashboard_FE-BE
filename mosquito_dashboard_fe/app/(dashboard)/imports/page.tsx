@@ -83,7 +83,7 @@ function Report({ report }: { report: ImportReport }) {
       )}
       {report.error_count > 0 && (
         <>
-          <p className="text-red-600">Nothing can be imported until every row is valid. Fix these rows and check again.</p>
+          <p role="alert" className="text-red-600">Nothing can be imported until every row is valid. Fix these rows and check again.</p>
           <div className="max-h-72 overflow-auto border border-red-100 rounded-lg">
             <table className="min-w-full divide-y divide-gray-100">
               <thead className="bg-red-50">
@@ -242,10 +242,11 @@ function UploadForm() {
         </div>
         {report && <Report report={report} />}
         {error && (
-          <p className="flex items-center gap-2 text-sm text-red-600"><AlertTriangle size={16} /> {error}</p>
+          <p role="alert" className="flex items-center gap-2 text-sm text-red-600"><AlertTriangle size={16} aria-hidden="true" /> {error}</p>
         )}
+        <span role="status" className="sr-only">{done ?? ''}</span>
         {done && (
-          <p className="flex items-center gap-2 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">
+          <p aria-hidden="true" className="flex items-center gap-2 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">
             <CheckCircle2 size={16} /> {done}
           </p>
         )}

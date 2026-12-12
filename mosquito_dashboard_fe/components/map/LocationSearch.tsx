@@ -117,7 +117,7 @@ export default function LocationSearch({
     <div ref={containerRef} className="relative w-full">
       <div className="flex items-center bg-white rounded-full shadow-lg px-4 py-2.5 gap-3">
         <MapPin size={18} className="text-gray-400 shrink-0" />
-        <input
+        <input aria-label="Search for a place"
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

@@ -77,7 +77,7 @@ export default function SensorStatusChart({
         </div>
 
         {!hideFilter && (
-          <select
+          <select aria-label="Time period"
             value={effectiveRange}
             onChange={(e) => {
               const next = e.target.value as SensorStatusGroupBy;
@@ -103,7 +103,7 @@ export default function SensorStatusChart({
           </div>
         ) : (
           <ResponsiveContainer>
-            <LineChart data={data}>
+            <LineChart aria-label="Sensor Status Over Time. How many traps were switched on vs off at each point in time" data={data}>
               <CartesianGrid strokeDasharray="5 5" vertical={false} />
               <XAxis
                 dataKey="xLabel"

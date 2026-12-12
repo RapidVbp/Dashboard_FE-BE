@@ -65,7 +65,7 @@ export default function GenusHeatmap({
         </div>
 
         {!hideFilter && (
-          <select
+          <select aria-label="Time period"
             value={effectiveRange}
             onChange={(e) => {
               const next = e.target.value as DashboardGroupBy;
@@ -94,7 +94,7 @@ export default function GenusHeatmap({
           <table className="border-separate border-spacing-1">
             <thead>
               <tr>
-                <th className="sticky left-0 bg-white z-10 text-left text-xs font-semibold text-gray-500 px-2 py-1">
+                <th scope="col" className="sticky left-0 bg-white z-10 text-left text-xs font-semibold text-gray-500 px-2 py-1">
                   Genus
                 </th>
                 {buckets.map((b) => (
@@ -107,9 +107,9 @@ export default function GenusHeatmap({
             <tbody>
               {genera.map((genus) => (
                 <tr key={genus}>
-                  <td className="sticky left-0 bg-white z-10 text-xs font-medium text-gray-700 px-2 py-1 whitespace-nowrap">
+                  <th scope="row" className="sticky left-0 bg-white z-10 text-xs font-medium text-left text-gray-700 px-2 py-1 whitespace-nowrap">
                     {genus}
-                  </td>
+                  </th>
                   {buckets.map((b) => {
                     const count = lookup[genus]?.[b] ?? 0;
                     return (
