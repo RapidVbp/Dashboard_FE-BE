@@ -152,7 +152,7 @@ export default function EditDeviceClusterPage({ params }: { params: Promise<{ id
           <ChevronLeft strokeWidth={1.5} size={18} className="text-gray-600" />
         </Link>
         <div>
-          <h1 className="text-lg font-semibold text-gray-900">Edit Device Cluster</h1>
+          <h1 id="page-title" className="text-lg font-semibold text-gray-900">Edit Device Cluster</h1>
           <p className="text-sm text-gray-500 mt-0.5">
             Update the details, members and admins of “{cluster.name}”
           </p>

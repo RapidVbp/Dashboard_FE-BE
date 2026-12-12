@@ -128,7 +128,7 @@ function DateRangePage() {
           >
             <ArrowLeft size={16} />
           </Link>
-          <h1 className="text-xl font-semibold font-mulish text-primary">
+          <h1 id="page-title" className="text-xl font-semibold font-mulish text-primary">
             Date Range Filter
           </h1>
         </div>

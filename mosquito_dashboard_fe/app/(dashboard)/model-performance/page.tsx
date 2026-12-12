@@ -53,7 +53,7 @@ export default function ModelPerformancePage() {
     <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-8">
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+          <h1 id="page-title" className="text-xl font-semibold text-gray-900 flex items-center gap-2">
             <Gauge size={20} /> Model Performance
           </h1>
           <p className="text-sm text-gray-500 mt-1 max-w-3xl">

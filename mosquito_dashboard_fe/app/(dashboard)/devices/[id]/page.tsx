@@ -78,7 +78,7 @@ export default function DeviceDetailPage({ params }: { params: Promise<{ id: str
           </Link>
           <div>
             <h1 className="text-xl font-semibold text-gray-900 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-              {device.name}
+              <span id="page-title">{device.name}</span>
               <span className="text-sm font-normal text-gray-500 flex items-center gap-1 break-all">
                 <Cpu size={14} /> ID: {device.device_uuid}
               </span>

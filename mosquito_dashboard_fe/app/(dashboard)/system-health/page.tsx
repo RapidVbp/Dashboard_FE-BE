@@ -107,7 +107,7 @@ export default function SystemHealthPage() {
   return (
     <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-6">
       <div>
-        <h1 className="text-xl font-semibold text-gray-900">System Health</h1>
+        <h1 id="page-title" className="text-xl font-semibold text-gray-900">System Health</h1>
         <p className="text-sm text-gray-500 mt-1">
           Live view of the data pipeline — whether traps are reaching the server, how much
           data is flowing, and anything that went wrong. Updates automatically.

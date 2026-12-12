@@ -117,7 +117,7 @@ export default function AddUserPage() {
           <ChevronLeft strokeWidth={1.5} size={18} className="text-gray-600" />
         </Link>
         <div>
-          <h1 className="text-lg font-semibold text-gray-900">Add New User</h1>
+          <h1 id="page-title" className="text-lg font-semibold text-gray-900">Add New User</h1>
           <p className="text-sm text-gray-500 mt-0.5">
             Create an account and assign its role and cluster
           </p>

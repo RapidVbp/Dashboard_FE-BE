@@ -354,6 +354,7 @@ export default function MapPage() {
 
   return (
     <div className="h-full w-full font-raleway relative">
+      <h1 id="page-title" className="sr-only">Map</h1>
       {/* Map fills full area */}
       <div className="absolute rounded-lg inset-0">
         <Map

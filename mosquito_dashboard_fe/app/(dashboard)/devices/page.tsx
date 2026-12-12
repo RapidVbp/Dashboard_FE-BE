@@ -152,6 +152,7 @@ function DevicesPage() {
 
   return (
     <div className='w-full h-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8'>
+      <h1 id="page-title" className="sr-only">Devices</h1>
         <UnregisteredSightingsSection />
         <div className='flex flex-col lg:flex-row lg:justify-between gap-4'>
           <div className='flex flex-col sm:flex-row sm:flex-wrap gap-3 sm:items-center'>

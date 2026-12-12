@@ -98,7 +98,7 @@ export default function DataQualityPage() {
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-            <ClipboardCheck size={20} /> Data Quality
+            <ClipboardCheck size={20} /> <span id="page-title">Data Quality</span>
             <button
               type="button"
               onClick={() => setShowInfo(true)}

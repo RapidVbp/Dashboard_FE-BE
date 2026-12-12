@@ -124,7 +124,7 @@ export default function EditUserPage() {
           <ChevronLeft strokeWidth={1.5} size={18} className="text-gray-600" />
         </Link>
         <div>
-          <h1 className="text-lg font-semibold text-gray-900">Edit User</h1>
+          <h1 id="page-title" className="text-lg font-semibold text-gray-900">Edit User</h1>
           <p className="text-sm text-gray-500 mt-0.5">
             {user ? `Update ${[user.first_name, user.last_name].filter(Boolean).join(" ") || user.email}` : "Update account details, role and cluster"}
           </p>

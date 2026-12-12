@@ -124,7 +124,7 @@ export default function ProfilePage() {
   return (
     <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-6">
       <div>
-        <h1 className="text-xl font-semibold text-gray-900">My Profile</h1>
+        <h1 id="page-title" className="text-xl font-semibold text-gray-900">My Profile</h1>
         <p className="text-sm text-gray-500 mt-1">Your account details, name and password.</p>
       </div>
 

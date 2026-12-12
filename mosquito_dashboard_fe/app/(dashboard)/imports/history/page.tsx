@@ -35,7 +35,7 @@ export default function ImportHistoryPage() {
         <Link href="/imports" className="flex items-center gap-1.5 text-sm text-primary hover:underline w-fit mb-3">
           <ArrowLeft size={16} /> Import data
         </Link>
-        <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+        <h1 id="page-title" className="text-xl font-semibold text-gray-900 flex items-center gap-2">
           <History size={20} /> Past imports
         </h1>
         <p className="text-sm text-gray-500 mt-1 max-w-3xl">

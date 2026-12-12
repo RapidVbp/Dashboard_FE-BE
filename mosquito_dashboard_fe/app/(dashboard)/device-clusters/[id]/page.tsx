@@ -54,7 +54,7 @@ export default function DeviceClusterDetailPage({ params }: { params: Promise<{ 
           </Link>
           <div>
             <h1 className="text-xl font-semibold text-gray-900 flex flex-wrap items-center gap-x-3 gap-y-1">
-              {cluster.name}
+              <span id="page-title">{cluster.name}</span>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${
                   cluster.public ? "bg-green-100 text-green-700" : "bg-orange-100 text-orange-700"

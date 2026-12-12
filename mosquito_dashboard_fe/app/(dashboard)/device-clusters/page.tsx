@@ -27,6 +27,7 @@ function DeviceClustersPage() {
 
   return (
     <div className='w-full h-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8'>
+      <h1 id="page-title" className="sr-only">Device Clusters</h1>
         <div className='flex flex-col sm:flex-row sm:justify-between gap-4'>
           <div className='flex flex-row gap-4 sm:gap-7 items-center w-full sm:w-auto'>
               <div className='border border-gray-300 rounded-lg p-1 shrink-0'>

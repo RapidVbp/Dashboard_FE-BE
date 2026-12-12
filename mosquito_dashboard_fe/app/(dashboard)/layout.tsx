@@ -95,6 +95,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       </div>
       <main
         id="main"
+        aria-labelledby="page-title"
         tabIndex={-1}
         inert={isSidebarOpen}
         className="flex-1 p-4 pt-20 lg:pl-[260px] bg-[#F5F5F5] min-h-screen w-full overflow-x-hidden print:p-0 print:bg-white print:min-h-0"

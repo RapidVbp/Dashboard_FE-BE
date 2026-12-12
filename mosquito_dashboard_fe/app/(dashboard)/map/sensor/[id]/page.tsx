@@ -277,9 +277,9 @@ export default function SensorDetailPage() {
          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
 
         <div className="flex flex-col min-w-0">
-          <span className="font-semibold">
+          <h1 id="page-title" className="font-semibold">
             {isLoading ? <Skeleton width={180} height={16} /> : (device?.name ?? `Sensor ${id ?? ""}`)}
-          </span>
+          </h1>
           {isLoading ? (
             <span className="text-xs text-gray-400">
               <Skeleton width={260} height={12} />

@@ -161,6 +161,7 @@ function HistoricalDataPage() {
 
   return (
     <div className='w-full h-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8'>
+      <h1 id="page-title" className="sr-only">Historical Data</h1>
         <div className='flex flex-wrap gap-4 items-center'>
 
             <div className='border border-gray-300 rounded-lg p-1'>

@@ -227,7 +227,7 @@ export default function TrapCountsPage() {
   return (
     <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-6">
       <div>
-        <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+        <h1 id="page-title" className="text-xl font-semibold text-gray-900 flex items-center gap-2">
           <FlaskConical size={20} /> Trap Counts
         </h1>
         <p className="text-sm text-gray-500 mt-1 max-w-3xl">

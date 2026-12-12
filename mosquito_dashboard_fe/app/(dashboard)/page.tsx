@@ -242,7 +242,7 @@ function Dashboard() {
         <UnregisteredBanner />
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-2 mb-2">
-          <h1 className="text-xl font-semibold font-mulish text-primary">
+          <h1 id="page-title" className="text-xl font-semibold font-mulish text-primary">
             Dashboard
           </h1>
           <div className="flex flex-wrap items-center gap-3">

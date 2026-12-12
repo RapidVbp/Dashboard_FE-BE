@@ -46,7 +46,7 @@ function ResearcherRequestsPage() {
         <div className='flex flex-col lg:flex-row lg:justify-between mb-6 gap-4'>
           <div className='flex flex-col sm:flex-row sm:flex-wrap gap-4 sm:gap-7 sm:items-center flex-1'>
               <div>
-                <h1 className='text-xl font-bold text-secondary'>Researcher Requests</h1>
+                <h1 id="page-title" className='text-xl font-bold text-secondary'>Researcher Requests</h1>
                 <p className='text-sm text-gray-500'>Review and approve researcher account applications.</p>
               </div>
 

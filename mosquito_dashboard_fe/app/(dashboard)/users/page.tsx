@@ -55,6 +55,7 @@ function UsersPage() {
 
   return (
     <div className='w-full h-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8'>
+      <h1 id="page-title" className="sr-only">Users</h1>
         <div className='flex flex-col sm:flex-row sm:justify-between gap-4'>
           <div className='flex flex-row flex-wrap gap-4 sm:gap-7 items-center w-full sm:w-auto'>
 

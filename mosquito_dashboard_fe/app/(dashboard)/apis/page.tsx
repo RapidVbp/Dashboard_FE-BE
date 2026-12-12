@@ -55,7 +55,7 @@ function ApisPage() {
             <KeyRound strokeWidth={1.5} size={20} />
           </div>
           <div>
-            <h1 className='text-base font-semibold text-gray-900'>API Access</h1>
+            <h1 id="page-title" className='text-base font-semibold text-gray-900'>API Access</h1>
             <p className='text-xs text-gray-500 mt-0.5'>
               Keys for programmatic, read-only access to{' '}
               {isSuperAdmin ? 'all clusters' : 'your cluster and public clusters'}.

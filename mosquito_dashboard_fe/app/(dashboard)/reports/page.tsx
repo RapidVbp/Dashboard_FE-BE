@@ -320,7 +320,7 @@ export default function ReportsPage() {
   return (
     <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-6 print:p-0">
       <div className="flex flex-col gap-3 print:hidden">
-        <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+        <h1 id="page-title" className="text-xl font-semibold text-gray-900 flex items-center gap-2">
           <FileBarChart size={20} /> Reports
         </h1>
         <div className="flex flex-wrap items-end gap-3">
