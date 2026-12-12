@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
@@ -47,6 +47,20 @@ export default function InactivityTimeout({ timeout, countdown }: InactivityTime
   const rafRef = useRef<number | null>(null);
   const warningRef = useRef(false);
   const lastActivityRef = useRef(0);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const stayButtonRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  // Native modal dialog: the top layer stacks the most recently opened dialog
+  // last, so the warning sits above any app Modal that is already open (and
+  // makes it inert). Focus goes to the safe choice, not "Log out now".
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!warning || !dialog) return;
+    dialog.showModal();
+    stayButtonRef.current?.focus();
+    return () => dialog.close();
+  }, [warning]);
 
   const stopCountdown = useCallback(() => {
     if (rafRef.current !== null) {
@@ -106,9 +120,12 @@ export default function InactivityTimeout({ timeout, countdown }: InactivityTime
       return;
     }
 
-    const handleActivity = () => {
-      // While the warning is up, respond to any activity immediately.
+    const handleActivity = (e: Event) => {
+      // While the warning is up, respond to any activity immediately, except
+      // inside the card: there Tab, pointer moves and clicks must reach the
+      // buttons, so "Log out now" can be chosen (and Escape is handled below).
       if (warningRef.current) {
+        if (cardRef.current?.contains(e.target as Node)) return;
         dismissAndReset();
         return;
       }
@@ -131,24 +148,37 @@ export default function InactivityTimeout({ timeout, countdown }: InactivityTime
     };
   }, [accessToken, dismissAndReset, resetIdleTimer, stopCountdown]);
 
-  if (!warning) return null;
-
   const seconds = Math.ceil(remaining / 1000);
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
 
   return (
-    <div
+    <dialog
+      ref={dialogRef}
       role="alertdialog"
-      aria-modal="true"
       aria-label="Session inactivity warning"
-      className="inactivity-overlay fixed inset-0 z-9999 flex items-center justify-center p-4"
+      aria-describedby="inactivity-warning-text"
+      // Escape dismisses the warning only. Without preventDefault the browser's
+      // own Escape handling would then close the app Modal underneath.
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          dismissAndReset();
+        }
+      }}
+      // A native close without a keydown (e.g. Android back) must not leave the
+      // countdown running behind an invisible warning.
+      onClose={() => {
+        if (warningRef.current) dismissAndReset();
+      }}
+      className="inactivity-overlay fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent p-4 open:flex items-center justify-center backdrop:bg-transparent"
     >
+      {warning && (<>
       {/* Blurred, gradient backdrop */}
       <div className="absolute inset-0 backdrop-blur-md bg-linear-to-br from-slate-900/70 via-primary/40 to-secondary/50" />
 
       {/* Card */}
-      <div className="relative w-full max-w-sm rounded-3xl border border-white/20 bg-white/95 shadow-2xl backdrop-blur-xl px-6 py-8 sm:px-8 text-center">
+      <div ref={cardRef} className="relative w-full max-w-sm rounded-3xl border border-white/20 bg-white/95 shadow-2xl backdrop-blur-xl px-6 py-8 sm:px-8 text-center">
         <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-500">
           <ShieldAlert size={24} />
         </div>
@@ -156,7 +186,7 @@ export default function InactivityTimeout({ timeout, countdown }: InactivityTime
         <h2 className="font-raleway text-xl font-bold text-gray-900">
           Are you still there?
         </h2>
-        <p className="mt-2 text-sm text-gray-500 font-raleway">
+        <p id="inactivity-warning-text" className="mt-2 text-sm text-gray-500 font-raleway">
         you will be signed out due to inactivity.
         </p>
 
@@ -205,7 +235,15 @@ export default function InactivityTimeout({ timeout, countdown }: InactivityTime
           </div>
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row gap-3">
+        <div className="flex flex-col sm:flex-row-reverse gap-3">
+          <button
+            type="button"
+            ref={stayButtonRef}
+            onClick={dismissAndReset}
+            className="flex-1 rounded-xl bg-linear-to-r from-secondary to-primary px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-opacity hover:opacity-90 font-raleway"
+          >
+            Stay logged in
+          </button>
           <button
             type="button"
             onClick={handleLogout}
@@ -213,15 +251,9 @@ export default function InactivityTimeout({ timeout, countdown }: InactivityTime
           >
             Log out now
           </button>
-          <button
-            type="button"
-            onClick={dismissAndReset}
-            className="flex-1 rounded-xl bg-linear-to-r from-secondary to-primary px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-opacity hover:opacity-90 font-raleway"
-          >
-            Stay logged in
-          </button>
         </div>
       </div>
+      </>)}
 
       <style jsx>{`
         .inactivity-overlay {
@@ -248,6 +280,6 @@ export default function InactivityTimeout({ timeout, countdown }: InactivityTime
           }
         }
       `}</style>
-    </div>
+    </dialog>
   );
 }
