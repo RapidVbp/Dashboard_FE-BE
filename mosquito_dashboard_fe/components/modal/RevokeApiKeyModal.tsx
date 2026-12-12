@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
+import Modal from "./Modal";
 
 interface RevokeApiKeyModalProps {
   isOpen: boolean;
@@ -21,28 +22,22 @@ export default function RevokeApiKeyModal({
   onCancel,
   message,
 }: RevokeApiKeyModalProps) {
-  if (!isOpen) return null;
-
+  const titleId = useId();
   return (
-    <div className="fixed inset-0 z-50 flex overflow-y-auto p-4">
-      <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm"
-        onClick={!isPending ? onCancel : undefined}
-      />
-
-      <div className="relative z-10 m-auto bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <Modal open={isOpen} onClose={onCancel} dismissable={!isPending} labelledBy={titleId}>
         <div className="flex items-center justify-between px-6 pt-5 pb-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full flex items-center justify-center bg-red-100 text-red-600">
               <AlertTriangle size={20} strokeWidth={2} />
             </div>
-            <h2 className="text-base font-semibold text-gray-900 font-raleway">
+            <h2 id={titleId} className="text-base font-semibold text-gray-900 font-raleway">
               Revoke API Key
             </h2>
           </div>
           <button
             onClick={onCancel}
             disabled={isPending}
+            aria-label="Close"
             className="text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-50 p-2 -m-2"
           >
             <X size={18} />
@@ -80,7 +75,6 @@ export default function RevokeApiKeyModal({
             Yes, Revoke
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

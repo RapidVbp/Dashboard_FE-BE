@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { Check, Copy, KeyRound, Loader2, TriangleAlert, X } from "lucide-react";
+import Modal from "./Modal";
 import { useCreateApiKey } from "@/hooks/apiKeys";
 
 interface CreateApiKeyModalProps {
@@ -10,13 +11,12 @@ interface CreateApiKeyModalProps {
 }
 
 export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModalProps) {
+  const titleId = useId();
   const createMutation = useCreateApiKey();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [expiresInDays, setExpiresInDays] = useState("");
   const [copied, setCopied] = useState(false);
-
-  if (!isOpen) return null;
 
   const created = createMutation.data;
   const isPending = createMutation.isPending;
@@ -54,22 +54,16 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex overflow-y-auto p-4">
-      {/* Backdrop — once the key is revealed, a stray click must NOT close
-          the modal: this is the only time the key is ever visible. */}
-      <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm"
-        onClick={!isPending && !created ? close : undefined}
-      />
-
-      <div className="relative z-10 m-auto bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    // Once the key is revealed, Escape or a stray backdrop click must NOT close
+    // the modal: this is the only time the key is ever visible.
+    <Modal open={isOpen} onClose={close} dismissable={!isPending && !created} labelledBy={titleId}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full flex items-center justify-center bg-primary/10 text-primary">
               <KeyRound size={20} strokeWidth={2} />
             </div>
-            <h2 className="text-base font-semibold text-gray-900 font-raleway">
+            <h2 id={titleId} className="text-base font-semibold text-gray-900 font-raleway">
               {created ? "API Key Created" : "Create API Key"}
             </h2>
           </div>
@@ -77,7 +71,8 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
             <button
               onClick={close}
               disabled={isPending}
-              className="text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-50 p-2 -m-2"
+              aria-label="Close"
+            className="text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-50 p-2 -m-2"
             >
               <X size={18} />
             </button>
@@ -197,7 +192,6 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

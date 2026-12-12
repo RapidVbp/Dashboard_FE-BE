@@ -144,6 +144,18 @@ function Sidebar() {
   const closeSidebar = useUiStore((state) => state.closeSidebar)
   const [openDropdown, setOpenDropdown] = React.useState<string | null>(null)
   const [isAccountMenuOpen, setIsAccountMenuOpen] = React.useState(false)
+  const accountButtonRef = React.useRef<HTMLButtonElement>(null)
+  const closeMenuRef = React.useRef<HTMLButtonElement>(null)
+
+  // Mobile drawer: move focus into it on open, and back to the navbar's
+  // menu button when the user dismisses it (not on route-change closes).
+  React.useEffect(() => {
+    if (isSidebarOpen) closeMenuRef.current?.focus()
+  }, [isSidebarOpen])
+  const dismissDrawer = () => {
+    closeSidebar()
+    document.getElementById('open-menu-button')?.focus()
+  }
 
   const displayName = user
     ? [user.first_name, user.last_name].filter(Boolean).join(' ') || 'User'
@@ -179,13 +191,18 @@ function Sidebar() {
     <>
       {/* Mobile overlay */}
       <div
-        onClick={closeSidebar}
+        aria-hidden="true"
+        onClick={dismissDrawer}
         className={`fixed inset-0 z-40 bg-black/40 lg:hidden transition-opacity duration-300
           ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
       />
-    <div className={`w-[250px] h-dvh fixed top-0 left-0 z-50 font-raleway flex flex-col shadow-2xl overflow-hidden
-      transition-transform duration-300 ease-in-out lg:translate-x-0
-      ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+    {/* Closed on mobile: invisible, so Tab and screen readers skip it. Visibility
+        transitions only on close (stays visible while sliding out); on open it
+        flips at once, or focus() into the drawer is ignored. */}
+    <div className={`w-[250px] h-dvh fixed top-0 left-0 z-50 font-raleway flex flex-col shadow-2xl overflow-hidden [--focus-ring:#fff] [--focus-offset:-2px]
+      duration-300 ease-in-out lg:translate-x-0
+      ${isSidebarOpen ? 'translate-x-0 transition-[translate]' : '-translate-x-full max-lg:invisible transition-[translate,visibility]'}`}
+      onKeyDown={(e) => { if (e.key === 'Escape' && isSidebarOpen) dismissDrawer() }}>
       {/* Gradient base */}
       <div
         className="absolute inset-0 z-0"
@@ -207,10 +224,11 @@ function Sidebar() {
       <div className="relative z-10 flex flex-1 min-h-0 flex-col">
 
         <div className='flex bg-primary/30 flex-row items-center px-7 gap-3 py-5'>
-            <Image src={logo} alt='logo' className='invert brightness-0 h-auto' width={30} height={24} />
-            <Image src={name} alt='name' className='invert brightness-0 h-auto' width={120} height={17} />
+            <Image src={logo} alt='' className='invert brightness-0 h-auto' width={30} height={24} />
+            <Image src={name} alt='RAPiD-VBP' className='invert brightness-0 h-auto' width={120} height={17} />
             <button
-              onClick={closeSidebar}
+              ref={closeMenuRef}
+              onClick={dismissDrawer}
               aria-label="Close menu"
               className='ml-auto p-2.5 rounded-md text-white/80 hover:bg-white/10 lg:hidden'
             >
@@ -218,7 +236,7 @@ function Sidebar() {
             </button>
         </div>
       {/* Nav Items */}
-      <nav className="flex-1 min-h-0 pt-5 overflow-y-auto">
+      <nav aria-label="Main" className="flex-1 min-h-0 pt-5 overflow-y-auto">
         {visibleNavItems.map((item) => {
           const hasSubItems = item.subItems && item.subItems.length > 0
           const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href))
@@ -229,10 +247,12 @@ function Sidebar() {
               {hasSubItems ? (
                 <button
                   onClick={() => toggleDropdown(item.label)}
+                  aria-expanded={isDropdownOpen}
+                  aria-controls={`submenu-${item.href}`}
                   className={`flex items-center gap-4 w-full px-7 py-3 transition-all duration-300 border-l-[3px] group
                     ${isActive || isDropdownOpen
                       ? 'text-white font-medium border-secondary'
-                      : 'text-white/70 font-normal border-transparent hover:text-white'
+                      : 'text-white/90 font-normal border-transparent hover:text-white'
                     }`}
                 >
                   <span className={isActive || isDropdownOpen ? 'opacity-100' : 'opacity-50'}>
@@ -244,10 +264,11 @@ function Sidebar() {
               ) : (
                 <Link 
                   href={item.href}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`flex items-center gap-4 w-full px-7 py-3.5 my-1 text-left transition-all duration-300 border-l-[3px]
                     ${isActive
                       ? 'text-white font-medium text-base border-secondary'
-                      : 'text-white/70 font-normal text-sm border-transparent hover:text-white'
+                      : 'text-white/90 font-normal text-sm border-transparent hover:text-white'
                     }`}
                 >
                   <span className={isActive ? 'opacity-100' : 'opacity-50'}>
@@ -259,7 +280,7 @@ function Sidebar() {
 
               {/* Sub items */}
               {hasSubItems && (
-                <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isDropdownOpen ? 'max-h-60 opacity-100' : 'max-h-0 opacity-0'}`}>
+                <div id={`submenu-${item.href}`} inert={!isDropdownOpen} className={`overflow-hidden transition-all duration-300 ease-in-out ${isDropdownOpen ? 'max-h-60 opacity-100' : 'max-h-0 opacity-0'}`}>
                   {item.subItems?.filter((sub) => {
                     if (!sub.roles) return true
                     if (isGuest) return false
@@ -270,10 +291,11 @@ function Sidebar() {
                       <Link
                         key={sub.label}
                         href={sub.href}
+                        aria-current={isSubActive ? 'page' : undefined}
                         className={`flex items-center gap-4 w-full pl-16 pr-7 py-2 my-0.5 transition-all duration-300 text-sm
                           ${isSubActive
                             ? 'text-white font-medium bg-white/10'
-                            : 'text-white/60 hover:text-white hover:bg-white/5'}`}
+                            : 'text-white/90 hover:text-white hover:bg-white/5'}`}
                       >
                         {sub.label}
                       </Link>
@@ -299,7 +321,7 @@ function Sidebar() {
             </div>
             <div className="min-w-0">
               <p className="text-white font-semibold text-sm leading-tight">Guest</p>
-              <p className="text-white/45 text-xs mt-0.5">Read-only access</p>
+              <p className="text-white/90 text-xs mt-0.5">Read-only access</p>
             </div>
           </div>
           <button
@@ -311,17 +333,26 @@ function Sidebar() {
           </button>
         </div>
       ) : (
-      <div className="relative flex flex-row items-center justify-center w-full px-5">
+      <div
+        className="relative flex flex-row items-center justify-center w-full px-5"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && isAccountMenuOpen) {
+            setIsAccountMenuOpen(false)
+            accountButtonRef.current?.focus()
+          }
+        }}
+      >
         {/* Account Flyout Menu */}
         {isAccountMenuOpen && (
           <>
             {/* Overlay */}
             <div 
+              aria-hidden="true"
               className="fixed inset-0 z-40 bg-black/5" 
               onClick={() => setIsAccountMenuOpen(false)}
             />
             {/* Menu */}
-            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-4 w-[210px] bg-white rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.3)] border border-gray-100 overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-4 w-[210px] [--focus-ring:#1565C0] bg-white rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.3)] border border-gray-100 overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
               <div className="p-3 flex flex-col gap-1.5">
                 <Link
                   href="/profile"
@@ -367,14 +398,17 @@ function Sidebar() {
             ) : (
               <>
                 <p className="text-white font-semibold text-sm leading-tight truncate">{displayName || 'User'}</p>
-                <p className="text-white/45 text-xs mt-0.5 truncate">{user?.email ?? '—'}</p>
+                <p className="text-white/90 text-xs mt-0.5 truncate">{user?.email ?? '—'}</p>
               </>
             )}
           </div>
         </div>
 
         <button 
+          ref={accountButtonRef}
           onClick={() => setIsAccountMenuOpen(!isAccountMenuOpen)}
+          aria-label="Account menu"
+          aria-expanded={isAccountMenuOpen}
           className="flex items-center justify-center p-2 hover:bg-white/10 rounded-full transition-colors mr-2 h-10 w-10 shrink-0"
         >
           <EllipsisVertical strokeWidth={1.5} size={20} className="text-white shrink-0" />

@@ -3,6 +3,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { ClipboardCheck, Info, X } from 'lucide-react'
 import Skeleton from 'react-loading-skeleton'
+import Modal from '@/components/modal/Modal'
 import { useDataQuality } from '@/hooks/monitoring'
 import { formatTimestamp } from '@/lib/date'
 import type { DataQualityDevice } from '@/queries/monitoring/monitoringQueries'
@@ -206,12 +207,9 @@ export default function DataQualityPage() {
             </table>
           </div>
 
-          {showInfo && (
-            <div className="fixed inset-0 z-50 flex overflow-y-auto p-4">
-              <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowInfo(false)} />
-              <div className="relative z-10 m-auto bg-white rounded-2xl shadow-2xl w-full max-w-2xl animate-in fade-in zoom-in-95 duration-200">
+          <Modal open={showInfo} onClose={() => setShowInfo(false)} labelledBy="dq-info-title" className="max-w-2xl">
                 <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-gray-100">
-                  <h2 className="text-base font-semibold text-gray-900 font-raleway">How these figures are measured</h2>
+                  <h2 id="dq-info-title" className="text-base font-semibold text-gray-900 font-raleway">How these figures are measured</h2>
                   <button
                     type="button"
                     onClick={() => setShowInfo(false)}
@@ -261,9 +259,7 @@ export default function DataQualityPage() {
               keeps {data.error_retention_days} days, so longer periods only count the most recent days.
             </li>
                 </ul>
-              </div>
-            </div>
-          )}
+          </Modal>
         </>
       )}
     </div>
