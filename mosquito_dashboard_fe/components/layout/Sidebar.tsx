@@ -16,6 +16,7 @@ import { useRole } from '@/hooks/useRole'
 import { useAuthStore } from '@/store/authStore'
 import { useUiStore } from '@/store/uiStore'
 import { useRouter } from 'next/navigation'
+import { flushSync } from 'react-dom'
 
 interface SubItem {
   label: string;
@@ -153,7 +154,9 @@ function Sidebar() {
     if (isSidebarOpen) closeMenuRef.current?.focus()
   }, [isSidebarOpen])
   const dismissDrawer = () => {
-    closeSidebar()
+    // Commit the close first: the navbar is inert while the drawer is open,
+    // and an inert button can't take focus.
+    flushSync(closeSidebar)
     document.getElementById('open-menu-button')?.focus()
   }
 
@@ -169,6 +172,7 @@ function Sidebar() {
   }
 
   const handleLogout = () => {
+    closeSidebar()
     logoutAction()
     router.push('/login')
   }
@@ -181,6 +185,15 @@ function Sidebar() {
       }
     })
   }, [pathname])
+
+  // The drawer makes the rest of the page inert, so it must not stay "open"
+  // once the window is wide enough for the always-visible sidebar (lg).
+  React.useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 64rem)')
+    const onChange = () => { if (desktop.matches) closeSidebar() }
+    desktop.addEventListener('change', onChange)
+    return () => desktop.removeEventListener('change', onChange)
+  }, [closeSidebar])
 
   // Close the mobile drawer whenever the route changes.
   React.useEffect(() => {
@@ -337,6 +350,7 @@ function Sidebar() {
         className="relative flex flex-row items-center justify-center w-full px-5"
         onKeyDown={(e) => {
           if (e.key === 'Escape' && isAccountMenuOpen) {
+            e.stopPropagation() // close only the flyout, not the mobile drawer too
             setIsAccountMenuOpen(false)
             accountButtonRef.current?.focus()
           }

@@ -8,10 +8,11 @@ import { useAuthStore } from '@/store/authStore'
 
 function Navbar() {
   const openSidebar = useUiStore((state) => state.openSidebar)
+  const isSidebarOpen = useUiStore((state) => state.isSidebarOpen)
   const isGuest = useAuthStore((state) => state.isGuest)
 
   return (
-    <header className='w-full h-16 flex items-center font-raleway z-30 flex-row justify-between px-4 fixed top-0 left-0 right-0 bg-white shadow-sm lg:pl-[250px]'>
+    <header inert={isSidebarOpen} className='w-full h-16 flex items-center font-raleway z-30 flex-row justify-between px-4 fixed top-0 left-0 right-0 bg-white shadow-sm lg:pl-[250px]'>
 
         <div className='flex items-center gap-2 min-w-0 flex-1'>
             {/* Hamburger — mobile only */}

@@ -8,6 +8,7 @@ import Sidebar from "@/components/layout/Sidebar"
 import Navbar from "@/components/layout/Navbar"
 import InactivityTimeout from "@/components/auth/InactivityTimeout"
 import GuestBanner from "@/components/layout/GuestBanner"
+import { useUiStore } from "@/store/uiStore"
 
 interface DashboardLayoutProps {
   children: ReactNode
@@ -47,6 +48,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const pathname = usePathname()
   const { accessToken, isGuest, _hasHydrated } = useAuthStore()
   const { role, isLoading: roleLoading } = useRole()
+  // Open mobile drawer = modal: everything outside it is inert, so Tab stays inside.
+  const isSidebarOpen = useUiStore((state) => state.isSidebarOpen)
 
   useEffect(() => {
     if (_hasHydrated && !accessToken && !isGuest) {
@@ -81,6 +84,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       {/* Hidden when printing (Reports page → Print / Save as PDF). */}
       <a
         href="#main"
+        inert={isSidebarOpen}
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary focus:shadow-lg"
       >
         Skip to main content
@@ -91,6 +95,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       </div>
       <main
         id="main"
+        inert={isSidebarOpen}
         className="flex-1 p-4 pt-20 lg:pl-[260px] bg-[#F5F5F5] min-h-screen w-full overflow-x-hidden print:p-0 print:bg-white print:min-h-0"
       >
         {isGuest && <GuestBanner />}
