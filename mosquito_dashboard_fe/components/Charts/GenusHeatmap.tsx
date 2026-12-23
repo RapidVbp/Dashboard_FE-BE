@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Skeleton from "react-loading-skeleton";
 import type { DashboardGroupBy, GenusHeatmapCell } from "@/queries/dashboard/dashboardQueries";
 
@@ -56,6 +56,16 @@ export default function GenusHeatmap({
 
   const hasData = genera.length > 0 && buckets.length > 0;
 
+  // Newest bucket is on the right; open there so narrow screens see recent data first.
+  // Keyed on the newest bucket only, so the 30s refetch (new data object,
+  // same buckets) doesn't yank back a user who scrolled to older days.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const lastBucket = buckets[buckets.length - 1];
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [hasData, lastBucket]);
+
   return (
     <div className="bg-white rounded-lg font-raleway shadow-md p-6 sm:p-8 w-full">
       <div className="flex flex-wrap gap-3 justify-between items-center mb-4">
@@ -90,7 +100,7 @@ export default function GenusHeatmap({
           No genus data available.
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div ref={scrollRef} className="overflow-x-auto">
           <table className="border-separate border-spacing-1">
             <thead>
               <tr>

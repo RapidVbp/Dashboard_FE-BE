@@ -184,9 +184,9 @@ export default function SystemHealthPage() {
             </h2>
             <p className="text-xs text-gray-500">Messages received per hour, by type</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap gap-2">
             <select aria-label="Device"
-              className="border border-gray-300 rounded-lg text-sm px-2 py-1.5"
+              className="border border-gray-300 rounded-lg text-sm px-2 py-1.5 min-w-0 max-w-full"
               value={deviceId ?? ''}
               onChange={(e) => setDeviceId(e.target.value ? Number(e.target.value) : undefined)}
             >

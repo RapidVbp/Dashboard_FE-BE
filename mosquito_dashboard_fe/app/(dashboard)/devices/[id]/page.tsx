@@ -187,6 +187,7 @@ export default function DeviceDetailPage({ params }: { params: Promise<{ id: str
             devices={[device]} 
             selectedDevice={device} 
             onMarkerClick={() => {}}
+            embedded
           />
         </div>
       </div>

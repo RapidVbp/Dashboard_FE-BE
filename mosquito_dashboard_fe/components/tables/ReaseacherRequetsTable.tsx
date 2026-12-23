@@ -127,7 +127,7 @@ export default function ReaseacherRequetsTable({
                 <th className="px-6 py-5 font-bold">Email</th>
                 <th className="px-6 py-5 font-bold text-center">Status</th>
                 <th className="px-6 py-5 font-bold text-center">Date Requested</th>
-                <th className="px-6 py-5 font-bold text-right">Actions</th>
+                <th className="px-6 py-5 font-bold text-right sticky right-0 bg-[#F4F7FD]">Actions</th>
               </tr>
             </thead>
             <tbody className="bg-white">
@@ -198,7 +198,7 @@ export default function ReaseacherRequetsTable({
                         <td className="px-5 py-5 font-raleway text-center text-gray-500">
                           {formatDate(row.created_at)}
                         </td>
-                        <td className="px-5 py-5">
+                        <td className="px-5 py-5 sticky right-0 bg-white">
                           <div className="flex gap-2 justify-end items-center">
                           <button
                             disabled={!isPending}
@@ -235,7 +235,7 @@ export default function ReaseacherRequetsTable({
                 <tr>
                   <td
                     colSpan={5}
-                    className="px-6 py-10 text-center text-sm text-gray-400"
+                    className="px-6 py-10 text-left sm:text-center whitespace-normal text-sm text-gray-400"
                   >
                     No researcher requests found.
                   </td>

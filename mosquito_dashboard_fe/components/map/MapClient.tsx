@@ -3,7 +3,7 @@ import "leaflet/dist/leaflet.css";
 import "leaflet-defaulticon-compatibility";
 import "leaflet-defaulticon-compatibility/dist/leaflet-defaulticon-compatibility.css";
 import L from "leaflet";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { MapPin,Tag } from "lucide-react";
 import type { Device } from "@/types/api";
 import type { GeoLocation } from "@/components/map/LocationSearch";
@@ -18,6 +18,10 @@ export type MapClientProps = {
   selectedDevice?: Device | null;
   onMarkerClick?: (device: Device) => void;
   flyToLocation?: GeoLocation | null;
+  /** Small map inside a page: no one-finger drag on touch, no wheel zoom, so the page scrolls. */
+  embedded?: boolean;
+  /** Frame all located devices once, on the first render that has any. */
+  fitToDevices?: boolean;
 };
 
 function normalizeCoordinate(value: unknown, maxAbs: number): number | null {
@@ -121,7 +125,19 @@ function FlyToLocation({ location }: { location: GeoLocation }) {
   return null;
 }
 
-export default function MapClient({ position, zoom, devices = [], selectedDevice, onMarkerClick, flyToLocation }: MapClientProps) {
+// Runs once: later device updates (polling, filters) must not yank the view.
+function FitToDevices({ latLngs }: { latLngs: LatLng[] }) {
+  const map = useMap();
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current || latLngs.length === 0) return;
+    done.current = true;
+    map.fitBounds(L.latLngBounds(latLngs), { paddingTopLeft: [80, 80], paddingBottomRight: [40, 40], maxZoom: 12 });
+  }, [latLngs, map]);
+  return null;
+}
+
+export default function MapClient({ position, zoom, devices = [], selectedDevice, onMarkerClick, flyToLocation, embedded = false, fitToDevices = false }: MapClientProps) {
   const devicesWithLatLng = useMemo(
     () => devices
       .map((device) => ({ device, latLng: getDeviceLatLng(device) }))
@@ -150,7 +166,7 @@ export default function MapClient({ position, zoom, devices = [], selectedDevice
         className="font-mulish"
         style={{
           position: "absolute",
-          bottom: 16,
+          bottom: 28, // clear of the Leaflet attribution line
           right: 16,
           zIndex: 1000,
           background: "rgba(255,255,255,0.95)",
@@ -173,7 +189,8 @@ export default function MapClient({ position, zoom, devices = [], selectedDevice
       <MapContainer
         center={position}
         zoom={zoom}
-        scrollWheelZoom={true}
+        scrollWheelZoom={!embedded}
+        dragging={!(embedded && L.Browser.mobile)}
         style={{ height: "100%", width: "100%" }}
       >
       <TileLayer
@@ -224,6 +241,7 @@ export default function MapClient({ position, zoom, devices = [], selectedDevice
 
         {selectedDevice && <FlyToDevice device={selectedDevice} />}
         {flyToLocation && <FlyToLocation location={flyToLocation} />}
+        {fitToDevices && <FitToDevices latLngs={devicesWithLatLng.map((e) => e.latLng)} />}
       </MapContainer>
     </div>
   );

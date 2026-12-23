@@ -94,7 +94,7 @@ export default function OtpInput({
           onKeyDown={(e) => handleKeyDown(i, e)}
           onPaste={handlePaste}
           onFocus={(e) => e.target.select()}
-          className="w-full aspect-square max-w-[52px] text-center text-xl font-semibold border border-gray rounded-md focus:border-primary focus:outline-none focus:ring-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full aspect-square max-w-[52px] text-center text-xl! font-semibold border border-gray rounded-md focus:border-primary focus:outline-none focus:ring-0 disabled:opacity-50 disabled:cursor-not-allowed"
         />
       ))}
     </div>

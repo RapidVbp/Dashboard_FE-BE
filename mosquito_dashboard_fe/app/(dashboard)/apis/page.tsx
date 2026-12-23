@@ -65,7 +65,7 @@ function ApisPage() {
 
         <div className='flex items-center gap-4'>
           {isSuperAdmin && (
-            <label className='flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none'>
+            <label className='flex items-center gap-2 py-1 text-sm text-gray-600 cursor-pointer select-none'>
               <input
                 type='checkbox'
                 checked={showAll}

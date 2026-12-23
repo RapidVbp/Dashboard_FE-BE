@@ -377,18 +377,18 @@ export default function ReportsPage() {
 
         <hr className="border-gray-200" />
 
-        <div className="flex gap-2 justify-end items-center">
+        <div className="flex flex-wrap gap-2 justify-end items-center">
           {pdfError && <span role="alert" className="text-xs text-red-500">{pdfError}</span>}
           <button onClick={downloadPdf} disabled={!data || pdfBusy}
-            className={`${control} flex items-center gap-2 disabled:opacity-40`}>
-            <FileDown size={15} /> {pdfBusy ? 'Preparing…' : view === 'summary' ? 'Download full report PDF' : 'Download PDF'}
+            className={`${control} flex items-center gap-2 whitespace-nowrap disabled:opacity-40`}>
+            <FileDown size={15} className='shrink-0' /> {pdfBusy ? 'Preparing…' : view === 'summary' ? 'Download full report PDF' : 'Download PDF'}
           </button>
-          <button onClick={() => window.print()} disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
-            <Printer size={15} /> Print / Save as PDF
+          <button onClick={() => window.print()} disabled={!data} className={`${control} flex items-center gap-2 whitespace-nowrap disabled:opacity-40`}>
+            <Printer size={15} className='shrink-0' /> Print / Save as PDF
           </button>
           <button onClick={() => data && downloadCsv(`surveillance_report_${data.period}_${period === 'custom' ? `${start}_to_${end}` : end}`, COLUMNS, csvRows(data))}
-            disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
-            <Download size={15} /> Download CSV
+            disabled={!data} className={`${control} flex items-center gap-2 whitespace-nowrap disabled:opacity-40`}>
+            <Download size={15} className='shrink-0' /> Download CSV
           </button>
         </div>
       </div>

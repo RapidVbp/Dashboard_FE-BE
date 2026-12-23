@@ -97,6 +97,8 @@ export default function DataQualityPage() {
 
   const th = 'px-4 py-3 text-left text-xs font-semibold text-gray-500 whitespace-nowrap'
   const td = 'px-4 py-3 align-top text-sm text-gray-700'
+  // Device column stays put while the wide table scrolls sideways.
+  const sticky = 'sticky left-0 z-10 min-w-[9rem] shadow-[1px_0_0_var(--color-gray-200)]'
 
   return (
     <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-6">
@@ -110,7 +112,7 @@ export default function DataQualityPage() {
               disabled={!data}
               aria-label="How these figures are measured"
               title="How these figures are measured"
-              className="text-gray-400 hover:text-gray-700 disabled:opacity-40 disabled:hover:text-gray-400"
+              className="p-1.5 -m-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-40 disabled:hover:text-gray-400"
             >
               <Info size={18} />
             </button>
@@ -149,7 +151,7 @@ export default function DataQualityPage() {
             <table className="min-w-full divide-y divide-gray-100">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className={th}>Device</th>
+                  <th className={`${th} ${sticky} bg-gray-50`}>Device</th>
                   <th className={th}>Readings</th>
                   <th className={th}>Last reading</th>
                   <th className={th}>Missing values</th>
@@ -170,7 +172,7 @@ export default function DataQualityPage() {
               <tbody className="divide-y divide-gray-100">
                 {data.devices.map((d) => (
                   <tr key={d.device_id}>
-                    <td className={td}>
+                    <td className={`${td} ${sticky} bg-white`}>
                       <Link href={`/devices/${d.device_id}`} className="font-medium text-gray-900 underline">{d.name}</Link>
                       {d.region && <div className="text-xs text-gray-400">{d.region}</div>}
                     </td>

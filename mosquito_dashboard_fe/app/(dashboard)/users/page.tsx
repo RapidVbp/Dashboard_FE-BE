@@ -97,7 +97,7 @@ function UsersPage() {
                 <span className='text-sm font-medium'>Filter</span>
                 <span className='text-sm'>{activeChips.length}</span>
                 <span className='text-sm text-secondary/30'>|</span>
-                <button type='button' onClick={clearAll} className='text-secondary hover:underline text-sm font-medium'>
+                <button type='button' onClick={clearAll} className='py-1 text-secondary hover:underline text-sm font-medium'>
                   Clear all
                 </button>
             </div>

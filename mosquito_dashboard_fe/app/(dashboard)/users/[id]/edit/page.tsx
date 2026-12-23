@@ -230,7 +230,7 @@ export default function EditUserPage() {
           )}
 
           {/* Row 4 — account status */}
-          <label className="flex items-center gap-3 select-none cursor-pointer w-fit">
+          <label className="flex items-center gap-3 py-1 select-none cursor-pointer w-fit">
             <input
               type="checkbox"
               checked={form.is_active}

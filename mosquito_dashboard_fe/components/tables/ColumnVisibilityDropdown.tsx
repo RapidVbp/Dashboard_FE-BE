@@ -49,6 +49,14 @@ export default function ColumnVisibilityDropdown<C extends ColumnLike>({
 }: ColumnVisibilityDropdownProps<C>) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Open on the side that fits: right-aligned to the button (desktop default),
+  // or left-aligned when there's no room on the left (button near the left edge on phones).
+  const [alignLeft, setAlignLeft] = useState(false);
+  const toggleMenu = () => {
+    const r = containerRef.current?.getBoundingClientRect();
+    setAlignLeft(!!r && r.right - 240 < 8);
+    setOpen((o) => !o);
+  };
 
   // Close the dropdown when clicking outside.
   useEffect(() => {
@@ -74,7 +82,7 @@ export default function ColumnVisibilityDropdown<C extends ColumnLike>({
     <div ref={containerRef} className={`relative ${className}`}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggleMenu}
         disabled={disabled}
         className="flex items-center gap-2 px-4 py-2 rounded-lg border border-secondary/20 bg-white text-sm font-raleway font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
       >
@@ -87,7 +95,7 @@ export default function ColumnVisibilityDropdown<C extends ColumnLike>({
       </button>
 
       {open && (
-        <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-secondary/15 bg-white p-3 shadow-lg font-raleway">
+        <div className={`absolute ${alignLeft ? "left-0" : "right-0"} z-20 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-xl border border-secondary/15 bg-white p-3 shadow-lg font-raleway`}>
           <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
             <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
               Visible columns

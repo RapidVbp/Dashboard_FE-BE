@@ -221,7 +221,7 @@ export default function AddDeviceClusterPage() {
         </div>
 
         {/* Row 3 — Privacy */}
-        <div className="flex items-center gap-2">
+        <label className="flex items-center gap-2 py-1 w-fit cursor-pointer">
           <input
             type="checkbox"
             id="public"
@@ -230,10 +230,10 @@ export default function AddDeviceClusterPage() {
             onChange={handleChange}
             className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary"
           />
-          <label htmlFor="public" className="text-sm font-medium text-gray-700">
+          <span className="text-sm font-medium text-gray-700">
             Make this cluster public (visible to everyone)
-          </label>
-        </div>
+          </span>
+        </label>
 
         {/* Row 4 — Assign members & admins */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">

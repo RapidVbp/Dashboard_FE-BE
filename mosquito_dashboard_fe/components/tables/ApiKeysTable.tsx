@@ -125,7 +125,7 @@ export default function ApiKeysTable({
                       {status !== "revoked" && (
                         <button
                           onClick={() => onRevoke(row)}
-                          className="flex items-center gap-1.5 text-red-600 hover:text-red-700 text-xs font-medium transition-colors"
+                          className="flex items-center gap-1.5 py-1 text-red-600 hover:text-red-700 text-xs font-medium transition-colors"
                         >
                           <Trash2 size={14} />
                           Revoke

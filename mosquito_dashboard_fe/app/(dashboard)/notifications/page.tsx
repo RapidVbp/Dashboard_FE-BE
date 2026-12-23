@@ -281,7 +281,7 @@ function NotificationsPage() {
           <button
             type='button'
             onClick={clearAll}
-            className='text-secondary hover:underline text-sm font-medium'
+            className='py-1 text-secondary hover:underline text-sm font-medium'
           >
             Clear all
           </button>
@@ -332,7 +332,7 @@ function NotificationsPage() {
                     <div
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => e.stopPropagation()}
-                      className='flex items-center gap-1 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity'
+                      className='flex items-center justify-end gap-1 shrink-0 w-full -mt-2 sm:mt-0 sm:w-auto [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity'
                     >
                       {notification.handleable && (notification.handled_at ? (
                         <button

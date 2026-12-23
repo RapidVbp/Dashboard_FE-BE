@@ -33,6 +33,14 @@ export default function DownloadCsvButton<T>({
 }: DownloadButtonProps<T>) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Open on the side that fits: right-aligned to the button (desktop default),
+  // or left-aligned when there's no room on the left (button near the left edge on phones).
+  const [alignLeft, setAlignLeft] = useState(false);
+  const toggleMenu = () => {
+    const r = containerRef.current?.getBoundingClientRect();
+    setAlignLeft(!!r && r.right - 176 < 8);
+    setOpen((o) => !o);
+  };
   // Non-null while fetching every page for an export.
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -71,7 +79,7 @@ export default function DownloadCsvButton<T>({
     <div ref={containerRef} className={`relative ${className}`}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggleMenu}
         disabled={isDisabled}
         title={rows.length === 0 ? "No data to export" : label}
         aria-busy={progress !== null}
@@ -90,7 +98,7 @@ export default function DownloadCsvButton<T>({
       </button>
 
       {open && (
-        <div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-secondary/15 bg-white p-1.5 shadow-lg font-raleway">
+        <div className={`absolute ${alignLeft ? "left-0" : "right-0"} z-20 mt-2 w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-secondary/15 bg-white p-1.5 shadow-lg font-raleway`}>
           <button
             type="button"
             onClick={() => run((all) => downloadCsv(filename, columns, all))}

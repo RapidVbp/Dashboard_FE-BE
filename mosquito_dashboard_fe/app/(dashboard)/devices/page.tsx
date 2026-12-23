@@ -208,7 +208,7 @@ function DevicesPage() {
                         <button
                           type="button"
                           onClick={clearExtraFilters}
-                          className='text-xs font-medium text-primary hover:underline'
+                          className='py-1 text-xs font-medium text-primary hover:underline'
                         >
                           Clear all
                         </button>
@@ -308,7 +308,7 @@ function DevicesPage() {
                 <button
                   type="button"
                   onClick={clearAll}
-                  className='text-secondary hover:underline text-sm font-medium'
+                  className='py-1 text-secondary hover:underline text-sm font-medium'
                 >
                   Clear all
                 </button>

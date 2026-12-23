@@ -148,3 +148,11 @@ main:focus {
   @page { size: A4; margin: 14mm; }
   body { background: #fff; }
 }
+
+/* iOS Safari zooms the page when a focused field's text is under 16px. Unlayered,
+   so it beats Tailwind's (layered) text-sm on phones. */
+@media (max-width: 639.98px) {
+  input, select, textarea {
+    font-size: 16px;
+  }
+}

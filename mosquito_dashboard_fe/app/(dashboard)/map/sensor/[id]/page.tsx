@@ -349,6 +349,7 @@ export default function SensorDetailPage() {
             devices={device ? [device] : []} 
             selectedDevice={device} 
             onMarkerClick={() => {}}
+            embedded
           />
         </div>
        

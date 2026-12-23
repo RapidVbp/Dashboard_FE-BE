@@ -42,7 +42,7 @@ const DEVICE_COLUMNS: DeviceColumn[] = [
     header: "ID",
     tdClass: "px-5 py-5 font-raleway font-semibold",
     cell: (row) => (
-      <Link href={`/devices/${row.id}`} className="text-primary hover:underline">
+      <Link href={`/devices/${row.id}`} className="inline-flex items-center min-w-6 min-h-6 text-primary hover:underline">
         #{row.id}
       </Link>
     ),

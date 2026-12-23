@@ -364,6 +364,7 @@ export default function MapPage() {
           selectedDevice={selectedDevice}
           onMarkerClick={handleMarkerClick}
           flyToLocation={searchedLocation}
+          fitToDevices
         />
       </div>
 
@@ -484,7 +485,7 @@ export default function MapPage() {
                       setClusterIds([]); setTrapStatuses([]); setConnectivity([]);
                       setTempMin(""); setTempMax(""); setHumidityMin(""); setHumidityMax("");
                     }}
-                    className="text-xs font-medium text-primary hover:underline"
+                    className="py-1 text-xs font-medium text-primary hover:underline"
                   >
                     Clear all
                   </button>
@@ -561,14 +562,16 @@ export default function MapPage() {
 
       {/* Sidebar */}
       <div
-        className={`absolute top-0 left-0 h-full z-[1000] shadow-lg bg-white
+        className={`absolute z-[1000] shadow-lg bg-white sm:top-0 sm:h-full sm:rounded-none
           transition-all duration-300 ease-in-out overflow-hidden flex flex-col
-          ${isOpen ? "w-full sm:w-[400px]" : "w-16"}`}
+          ${isOpen ? "bottom-0 left-0 h-1/2 w-full rounded-t-2xl sm:w-[400px]" : "bottom-8 left-3 rounded-full sm:bottom-auto sm:left-0 sm:w-16"}`}
       >
         {/* Toggle button */}
-        <div className={`w-full flex shrink-0 ${isOpen ? "justify-end" : "justify-center"} items-center p-4`}>
+        <div className={`w-full flex shrink-0 ${isOpen ? "justify-end p-4" : "justify-center p-1.5 sm:p-4"} items-center`}>
           <button
             onClick={() => setIsOpen(!isOpen)}
+            aria-label={isOpen ? "Close panel" : "Open panel"}
+            aria-expanded={isOpen}
             className="p-2.5 -m-1.5 rounded-md hover:bg-gray-200 transition-colors"
           >
             {isOpen ? <X size={20} /> : <Logs size={20} />}
@@ -608,7 +611,7 @@ export default function MapPage() {
                       key={tab.value}
                       onClick={() => setActiveTab(tab.value)}
                       title={tab.label}
-                      className={`flex items-center gap-1 px-2 py-2 rounded-lg text-[12px] font-semibold transition-all duration-300 flex-1 min-w-0 justify-center
+                      className={`flex items-center gap-1 px-1.5 sm:px-2 py-2 rounded-lg text-[12px] font-semibold transition-all duration-300 flex-auto sm:flex-1 min-w-0 justify-center
                         ${active
                           ? "bg-linear-to-r from-secondary to-primary text-white shadow-sm"
                           : "text-gray-500 hover:text-gray-700 hover:bg-gray-50"
@@ -617,7 +620,7 @@ export default function MapPage() {
                       <span className={active ? "text-white" : "text-gray-600"}>
                         {tab.icon(active)}
                       </span>
-                      <span className="truncate leading-tight">{tab.label}</span>
+                      <span className="leading-tight text-center sm:truncate">{tab.label}</span>
                     </button>
                   );
                 })}

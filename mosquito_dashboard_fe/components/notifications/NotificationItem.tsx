@@ -104,7 +104,7 @@ export default function NotificationItem({
             }
           : undefined
       }
-      className={`group flex items-start gap-3 font-raleway transition-colors
+      className={`group flex flex-wrap sm:flex-nowrap items-start gap-3 font-raleway transition-colors
         ${compact ? "px-4 py-3" : "px-4 py-4 sm:px-5"}
         ${unread ? "bg-primary/5" : "bg-white"}
         ${onClick ? "cursor-pointer hover:bg-gray-50" : ""}`}

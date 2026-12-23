@@ -258,15 +258,16 @@ export default function MosquitoBarChart({
                 dataKey="region"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "#9CA3AF", fontSize: 11, fontWeight: 500 }}
+                // textAnchor must sit on the tick: Recharts 3 ignores it on <XAxis>,
+                // which centred the angled labels on the tick and pushed them into the bars.
+                tick={{ fill: "#9CA3AF", fontSize: 11, fontWeight: 500, textAnchor: "end" }}
                 // Every tick must show — dropping regions from the axis would
                 // leave unlabelled bars. "Region" is on every name and so
                 // carries no information; stripping it plus angling the labels
                 // is what lets all 16 fit, even on narrow plots.
                 interval={0}
                 angle={-60}
-                textAnchor="end"
-                height={70}
+                height={80}
                 tickFormatter={shortenRegion}
               />
               <YAxis
