@@ -48,8 +48,11 @@ def _hour_bucket(now: datetime | None = None) -> datetime:
     return now.replace(minute=0, second=0, microsecond=0)
 
 
-def record_message(db, device_id: int, event_type: str, is_test: bool) -> None:
-    """Count one successfully-stored message into its hourly bucket.
+def record_message(db, device_id: int, event_type: str, is_test: bool,
+                   nbytes: int | None = None) -> None:
+    """Count one successfully-stored message (and its payload size) into its
+    hourly bucket. A bucket that already holds an unmeasured message keeps
+    byte_count NULL (SQL NULL + n = NULL): unknown, never undercounted as real.
 
     Messages are handled sequentially by the single MQTT client, so a plain
     select-then-update is race-free in practice; the IntegrityError branch
@@ -69,10 +72,13 @@ def record_message(db, device_id: int, event_type: str, is_test: bool) -> None:
         )
         if row:
             row.message_count += 1
+            row.byte_count = (row.byte_count + nbytes
+                              if row.byte_count is not None and nbytes is not None else None)
         else:
             db.add(MqttTrafficHourly(
                 bucket_start=bucket, device_id=device_id,
                 event_type=event_type, is_test=is_test, message_count=1,
+                byte_count=nbytes,
             ))
         db.commit()
     except IntegrityError:
@@ -83,7 +89,10 @@ def record_message(db, device_id: int, event_type: str, is_test: bool) -> None:
                 MqttTrafficHourly.device_id == device_id,
                 MqttTrafficHourly.event_type == event_type,
                 MqttTrafficHourly.is_test.is_(is_test),
-            ).update({"message_count": MqttTrafficHourly.message_count + 1})
+            ).update({
+                "message_count": MqttTrafficHourly.message_count + 1,
+                "byte_count": MqttTrafficHourly.byte_count + nbytes if nbytes is not None else None,
+            })
             db.commit()
         except Exception:
             logger.exception("Traffic counter retry failed")

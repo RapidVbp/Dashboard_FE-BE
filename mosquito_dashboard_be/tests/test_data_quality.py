@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.authentication.enums import UserRole
 from app.core.database import get_db
 from app.device.models import MosquitoEvent, MosquitoIndividualReading, SensorDeviceReading
+from app.monitoring.models import MqttTrafficHourly
 from utils.protected_route import get_current_user, get_current_user_or_guest
 
 
@@ -235,13 +236,123 @@ def test_delivery_delay(app, client, db_session, make_cluster, make_device, make
     assert d["avg_delay_s"] == pytest.approx((600 + 601 - 30 - 120 - 600) / 5, abs=0.1)
     assert (d["min_delay_s"], d["max_delay_s"]) == (-600.0, 601.0)
     assert d["delayed_over_threshold"] == 1
+    # All five share one timestamp, so send order is by id (insert order).
+    assert d["jitter_s"] == pytest.approx((1 + 631 + 90 + 480) / 4, abs=0.1)
     assert d["clock_ahead_count"] == 1
     assert rows[quiet.id]["clock_ahead_count"] == 1
     assert rows[old.id]["clock_ahead_count"] == 0
     for r in (rows[quiet.id], rows[old.id]):
         assert r["delay_measured"] == 0 and r["delayed_over_threshold"] == 0
-        assert r["avg_delay_s"] is r["min_delay_s"] is r["max_delay_s"] is None
+        assert r["avg_delay_s"] is r["min_delay_s"] is r["max_delay_s"] is r["jitter_s"] is None
 
+
+def test_jitter_ignores_clock_offset(app, client, db_session, make_cluster, make_device, make_user):
+    """Jitter = mean |change in delay| between consecutive readings (send
+    order). A steady clock offset gives 0; a one-off clock reset counts once;
+    a single measured reading gives null, not 0."""
+    cluster = make_cluster()
+    offset, reset, single = make_device(cluster), make_device(cluster), make_device(cluster)
+    base = datetime.utcnow().replace(microsecond=0) - timedelta(hours=2)
+    year = 365 * 86400
+    for i in range(4):  # clock a year behind, steady 5 s network delay
+        t = base + timedelta(minutes=15 * i)
+        _reading(db_session, offset, t, received_at=t + timedelta(seconds=year + 5))
+    # delays 10, 10, 10, then the device clock is set back 600 s: 610, 610
+    for i, delay in enumerate([10, 10, 10, 610, 610]):
+        t = base + timedelta(minutes=15 * i)
+        _reading(db_session, reset, t, received_at=t + timedelta(seconds=delay))
+    _reading(db_session, single, base, received_at=base + timedelta(seconds=7))
+    db_session.commit()
+    _as(app, make_user(role=UserRole.SUPER_ADMIN))
+    rows = _by_id(client.get("/monitoring/data-quality").json())
+
+    assert rows[offset.id]["jitter_s"] == 0.0
+    assert rows[reset.id]["jitter_s"] == pytest.approx(600 / 4, abs=0.1)
+    assert rows[single.id]["delay_measured"] == 1 and rows[single.id]["jitter_s"] is None
+
+
+
+def test_jitter_follows_send_order_and_skips_unmeasured(app, client, db_session, make_cluster, make_device, make_user):
+    """Steps run in timestamp (send) order, not insert order, and skip
+    readings with no received_at (CSV / pre-feature) and test rows."""
+    device = make_device(make_cluster())
+    base = datetime.utcnow().replace(microsecond=0) - timedelta(hours=2)
+    at = lambda m: base + timedelta(minutes=m)  # noqa: E731
+    # Inserted out of order (a buffered backlog arriving late); send-order delays 10, 20, 50.
+    _reading(db_session, device, at(20), received_at=at(20) + timedelta(seconds=50))
+    _reading(db_session, device, at(0), received_at=at(0) + timedelta(seconds=10))
+    _reading(db_session, device, at(10), received_at=at(10) + timedelta(seconds=20))
+    _reading(db_session, device, at(5))                                   # not measured
+    _reading(db_session, device, at(15), is_test=True, received_at=at(15) + timedelta(seconds=999))
+    db_session.commit()
+    _as(app, make_user(role=UserRole.SUPER_ADMIN))
+    row = _by_id(client.get("/monitoring/data-quality").json())[device.id]
+    assert row["delay_measured"] == 3
+    assert row["jitter_s"] == 20.0   # (|20-10| + |50-20|) / 2
+
+
+def _bucket(db, device, start, nbytes, *, is_test=False, event_type="sensor_data"):
+    db.add(MqttTrafficHourly(bucket_start=start, device_id=device.id, event_type=event_type,
+                             is_test=is_test, message_count=1, byte_count=nbytes))
+
+
+def test_data_rate_unmeasured_is_null(app, client, db_session, make_cluster, make_device, make_user):
+    """No bucket has a byte count (all from before counting began): bytes and
+    bitrate are null, never 0."""
+    device = make_device(make_cluster())
+    hour = datetime.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(hours=3)
+    _bucket(db_session, device, hour, None)
+    db_session.commit()
+    _as(app, make_user(role=UserRole.SUPER_ADMIN))
+    body = client.get("/monitoring/data-quality").json()
+    assert body["rate_measured_since"] is None
+    row = _by_id(body)[device.id]
+    assert row["bytes_received"] is None and row["avg_bitrate_bps"] is None
+
+
+def test_data_rate_counts_live_measured_bytes_since_counting_began(
+        app, client, db_session, make_cluster, make_device, make_user):
+    """Bytes = live, measured buckets from when counting began; bitrate =
+    bytes x 8 / seconds since then. Test-mode and unmeasured buckets are left
+    out; a device that sent nothing gets a true 0."""
+    cluster = make_cluster()
+    busy, silent = make_device(cluster), make_device(cluster)
+    now = datetime.utcnow()
+    began = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=10)
+    _bucket(db_session, busy, began - timedelta(hours=5), None)            # before counting
+    _bucket(db_session, busy, began, 3000)
+    _bucket(db_session, busy, began + timedelta(hours=2), 1000, event_type="mosquito_data")
+    _bucket(db_session, busy, began + timedelta(hours=3), 99_999, is_test=True)
+    db_session.commit()
+    _as(app, make_user(role=UserRole.SUPER_ADMIN))
+    body = client.get("/monitoring/data-quality").json()
+    assert body["rate_measured_since"].startswith(began.isoformat()[:13])
+    seconds = (datetime.fromisoformat(body["window_end"]) - began).total_seconds()
+    rows = _by_id(body)
+    assert rows[busy.id]["bytes_received"] == 4000
+    assert rows[busy.id]["avg_bitrate_bps"] == pytest.approx(4000 * 8 / seconds, abs=0.01)
+    assert rows[silent.id]["bytes_received"] == 0 and rows[silent.id]["avg_bitrate_bps"] == 0.0
+
+
+
+def test_data_rate_starts_after_the_mixed_deploy_hour(
+        app, client, db_session, make_cluster, make_device, make_user):
+    """Deploy hour: one device's bucket was opened before byte counting
+    (NULL for the hour), another's after. That hour is not measured; the
+    period starts at the next hour, so the first device is not shown 0."""
+    cluster = make_cluster()
+    old, new = make_device(cluster), make_device(cluster)
+    deploy = datetime.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(hours=5)
+    _bucket(db_session, old, deploy, None)
+    _bucket(db_session, new, deploy, 500)
+    _bucket(db_session, new, deploy + timedelta(hours=1), 200)
+    _bucket(db_session, old, deploy + timedelta(hours=2), 300)
+    db_session.commit()
+    _as(app, make_user(role=UserRole.SUPER_ADMIN))
+    body = client.get("/monitoring/data-quality").json()
+    assert body["rate_measured_since"].startswith((deploy + timedelta(hours=1)).isoformat()[:13])
+    rows = _by_id(body)
+    assert rows[new.id]["bytes_received"] == 200 and rows[old.id]["bytes_received"] == 300
 
 def test_clock_ahead_window_and_boundary(app, client, db_session, make_cluster, make_device, make_user):
     """Exactly 5 min ahead is not counted ("more than"); readings received

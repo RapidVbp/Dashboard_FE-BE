@@ -31,7 +31,7 @@ from app.device.models import (
 )
 from app.device.schema import OFFLINE_AFTER_MIN
 from app.jobs.cleanup import MONITOR_ERROR_RETENTION_DAYS
-from app.monitoring.models import MqttIngestError
+from app.monitoring.models import MqttIngestError, MqttTrafficHourly
 from app.monitoring.schema import DataQualityDevice, DataQualityReport
 from app.notification.alert_settings import get_thresholds
 
@@ -179,6 +179,59 @@ def build_report(session: Session, scope: Optional[set[int]], days: int,
         .group_by(SensorDeviceReading.device_id)
         .all()
     }
+    # 3b'. Jitter, as in RFC 3550 (without its smoothing): mean |change in
+    # delay| between consecutive measured readings, in send order. A steady
+    # clock offset cancels, slow drift adds next to nothing, and a one-off
+    # clock reset adds one step instead of dominating (a plain standard
+    # deviation of the delay would count both as jitter).
+    delay_steps = (
+        session.query(
+            SensorDeviceReading.device_id.label("device_id"),
+            (delay - func.lag(delay).over(
+                partition_by=SensorDeviceReading.device_id,
+                order_by=(SensorDeviceReading.timestamp, SensorDeviceReading.id),
+            )).label("step"),
+        )
+        .filter(in_window, LIVE_SENSOR_READING, SensorDeviceReading.received_at.isnot(None))
+        .subquery()
+    )
+    jitters = dict(
+        session.query(delay_steps.c.device_id, func.avg(func.abs(delay_steps.c.step)))
+        .filter(delay_steps.c.step.isnot(None))
+        .group_by(delay_steps.c.device_id)
+        .all()
+    )
+    # 3d. Data rate from MQTT payload bytes per hourly traffic bucket (server
+    # receive time). Measured only from the first whole hour after the last
+    # unmeasured bucket (the deploy hour mixes both, and an unmeasured bucket
+    # stays NULL for its hour): before that, the figures stay null.
+    # Fleet-wide on purpose; a device silent since then really sent 0 bytes.
+    first_measured, last_unmeasured = session.query(
+        func.min(case((MqttTrafficHourly.byte_count.isnot(None), MqttTrafficHourly.bucket_start))),
+        func.max(case((MqttTrafficHourly.byte_count.is_(None), MqttTrafficHourly.bucket_start))),
+    ).one()
+    measured_since = first_measured
+    if first_measured is not None and last_unmeasured is not None:
+        measured_since = max(first_measured, last_unmeasured + timedelta(hours=1))
+    rate_start = (max(window_start.replace(minute=0, second=0, microsecond=0), measured_since)
+                  if measured_since is not None and measured_since < window_end else None)
+    payload_bytes = {}
+    if rate_start is not None:
+        payload_bytes = dict(
+            session.query(MqttTrafficHourly.device_id, func.sum(MqttTrafficHourly.byte_count))
+            .filter(
+                MqttTrafficHourly.device_id.in_(ids),
+                MqttTrafficHourly.is_test.is_(False),
+                MqttTrafficHourly.byte_count.isnot(None),
+                MqttTrafficHourly.bucket_start >= rate_start,
+                MqttTrafficHourly.bucket_start < window_end,
+            )
+            .group_by(MqttTrafficHourly.device_id)
+            .all()
+        )
+    rate_seconds = (window_end - rate_start).total_seconds() if rate_start is not None else None
+    report.rate_measured_since = rate_start
+
     # 3c. Clock ahead, windowed by RECEIVE time: a device stamping far in
     # the future (even years) is outside the timestamp window and would never
     # be counted otherwise.
@@ -273,6 +326,10 @@ def build_report(session: Session, scope: Optional[set[int]], days: int,
             avg_delay_s=delay_s(avg_d),
             min_delay_s=delay_s(min_d),
             max_delay_s=delay_s(max_d),
+            jitter_s=delay_s(jitters.get(d.id)),
+            bytes_received=int(payload_bytes.get(d.id) or 0) if rate_start is not None else None,
+            avg_bitrate_bps=(round(int(payload_bytes.get(d.id) or 0) * 8 / rate_seconds, 2)
+                             if rate_seconds else None),
             delayed_over_threshold=delayed,
             clock_ahead_count=clock_ahead.get(d.id, 0),
             detections=det_total,

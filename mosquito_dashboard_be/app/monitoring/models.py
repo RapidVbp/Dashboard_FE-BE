@@ -11,7 +11,7 @@ they exist precisely because the notification feed can't answer "how many".
 """
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -32,6 +32,9 @@ class MqttTrafficHourly(Base):
     event_type: Mapped[str] = mapped_column(String(20))
     is_test: Mapped[bool] = mapped_column(Boolean, default=False)
     message_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Total MQTT payload bytes of the counted messages. NULL = not measured
+    # (buckets from before byte counting existed); never back-filled.
+    byte_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     def __repr__(self):
         return (f"MqttTrafficHourly(bucket={self.bucket_start}, device_id={self.device_id}, "

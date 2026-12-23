@@ -91,6 +91,11 @@ export type DataQualityDevice = {
   avg_delay_s: number | null;
   min_delay_s: number | null;
   max_delay_s: number | null;
+  jitter_s?: number | null; // absent on older backends
+  /** MQTT payload bytes received since the report's rate_measured_since. Null = not measured. Absent on older backends. */
+  bytes_received?: number | null;
+  /** bytes_received x 8 / seconds since rate_measured_since (payload only). */
+  avg_bitrate_bps?: number | null;
   delayed_over_threshold: number;
   /** Live readings received in the window whose device timestamp is > 5 min after server receive time (device clock ahead). Optional: absent on older backends. */
   clock_ahead_count?: number;
@@ -114,6 +119,8 @@ export type DataQualityReport = {
   temp_max: number;
   humidity_min: number;
   humidity_max: number;
+  /** Start of the period the data-rate figures cover; null = not measured. Absent on older backends. */
+  rate_measured_since?: string | null;
   devices: DataQualityDevice[];
 };
 

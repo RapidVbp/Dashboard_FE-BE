@@ -52,6 +52,10 @@ function secs(s: number) {
   return `${one(s / 86400)} d`
 }
 
+const bytes = (n: number) =>
+  n < 1e3 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(1)} kB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`
+const bitrate = (bps: number) => (bps < 1000 ? `${bps.toFixed(1)} bit/s` : `${(bps / 1000).toFixed(1)} kbit/s`)
+
 function Delay({ d, threshold }: { d: DataQualityDevice; threshold: number }) {
   // Counted by receive time, so it can be > 0 even when no delay was measured
   // (readings stamped past the window end, e.g. a clock years ahead).
@@ -75,6 +79,7 @@ function Delay({ d, threshold }: { d: DataQualityDevice; threshold: number }) {
     <div className="space-y-0.5">
       <div>avg {secs(d.avg_delay_s)}</div>
       <div>max {secs(d.max_delay_s)}</div>
+      {d.jitter_s != null && <div>jitter {secs(d.jitter_s)}</div>}
       {d.min_delay_s < 0 && <div className="text-xs text-amber-700">min {secs(d.min_delay_s)} (device clock ahead)</div>}
       {d.delayed_over_threshold > 0 && (
         <div className="text-xs text-red-600">{d.delayed_over_threshold} over {threshold} min</div>
@@ -154,6 +159,7 @@ export default function DataQualityPage() {
                   <th className={th}>Longest silence</th>
                   <th className={th}>Silences &gt; {data.offline_threshold_min} min</th>
                   <th className={th}>Delay</th>
+                  <th className={th}>Data received</th>
                   <th className={th}>Detections</th>
                   <th className={th}>No confidence</th>
                   <th className={th}>No genus</th>
@@ -191,6 +197,16 @@ export default function DataQualityPage() {
                       {d.silences_over_threshold === null ? '—' : <Count value={d.silences_over_threshold} />}
                     </td>
                     <td className={`${td} whitespace-nowrap`}><Delay d={d} threshold={data.offline_threshold_min} /></td>
+                    <td className={`${td} whitespace-nowrap`}>
+                      {d.bytes_received == null || d.avg_bitrate_bps == null ? (
+                        <span className="text-gray-400">Not measured</span>
+                      ) : (
+                        <>
+                          <div>{bytes(d.bytes_received)}</div>
+                          <div className="text-xs text-gray-500">avg {bitrate(d.avg_bitrate_bps)}</div>
+                        </>
+                      )}
+                    </td>
                     <td className={td}>
                       {d.detections.toLocaleString()}
                       {d.excluded_detections > 0 && (
@@ -239,11 +255,24 @@ export default function DataQualityPage() {
               <strong>Delay</strong>: how long after its own timestamp a reading reached the server
               (server receive time minus the device&apos;s clock), average and longest. A device clock that
               is wrong skews this; a negative value means the device clock is ahead of the server.
+              &ldquo;Jitter&rdquo; is the average change in delay from one reading to the next. A steady clock
+              error does not affect it, but a clock correction counts once as a jump. It needs at least two
+              measured readings.
               &ldquo;Over {data.offline_threshold_min} min&rdquo; counts readings that arrived later than the
               offline threshold. &ldquo;Clock ahead&rdquo; counts readings dated more than 5 min after they
               arrived (the device clock is running ahead); they are stored with the device&apos;s time. Only readings sent live by the device are measured: readings stored before this
               was recorded, CSV-imported readings, manually posted (HTTP) readings and readings without a device
               timestamp have no receive time, so a device with only those shows &ldquo;Not measured&rdquo;.
+            </li>
+            <li>
+              <strong>Data received</strong>: total size of the device&apos;s live messages that were received
+              and stored (messages that could not be read or stored are not counted), and the average data
+              rate in bits per second
+              {data.rate_measured_since ? <> since {formatTimestamp(data.rate_measured_since)}</> : null}.
+              It counts the message contents only, not network overhead, so it is not the radio link&apos;s
+              speed. Sizes are only known from when size counting began and are kept for 30 days, so for longer
+              periods the figures cover a shorter span; when nothing in the period was measured it shows
+              &ldquo;Not measured&rdquo;.
             </li>
             <li>
               <strong>Confidence</strong> is the model&apos;s mosquito confidence (p_mosq); valid values are 0–1.

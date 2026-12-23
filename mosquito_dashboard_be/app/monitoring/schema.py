@@ -82,6 +82,17 @@ class DataQualityDevice(HidesDeviceUuidFromGuests):
     min_delay_s: Optional[float] = Field(
         None, description="Smallest delay, seconds. Negative = device clock ahead of the server. Null when nothing was measured.")
     max_delay_s: Optional[float] = Field(None, description="Largest delay, seconds. Null when nothing was measured.")
+    jitter_s: Optional[float] = Field(
+        None, description="Jitter (RFC 3550 style, unsmoothed): mean absolute change in delay between consecutive "
+                          "measured readings, in send order, seconds. A steady device clock offset cancels out; a "
+                          "clock correction counts once. Null with fewer than 2 measured readings.")
+    bytes_received: Optional[int] = Field(
+        None, description="MQTT payload bytes received from the device (live messages, by server receive hour) "
+                          "since rate_measured_since. Null when no byte count covers the window.")
+    avg_bitrate_bps: Optional[float] = Field(
+        None, description="bytes_received x 8 / seconds from rate_measured_since to window end: average payload "
+                          "data rate in bits per second. Payload only: not MQTT/TCP overhead or the radio link "
+                          "rate. Null when bytes_received is null.")
     delayed_over_threshold: int = Field(
         0, description="Measured readings that arrived more than the offline threshold after their timestamp")
     clock_ahead_count: int = Field(
@@ -112,6 +123,9 @@ class DataQualityReport(BaseModel):
     temp_max: float
     humidity_min: float
     humidity_max: float
+    rate_measured_since: Optional[datetime] = Field(
+        None, description="Start of the period bytes_received / avg_bitrate_bps cover: the later of the window start "
+                          "(to the hour) and when byte counting began. Null when no byte count covers the window.")
     devices: list[DataQualityDevice] = []
 
 

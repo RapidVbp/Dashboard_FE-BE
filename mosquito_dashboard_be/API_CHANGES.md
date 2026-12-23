@@ -1170,6 +1170,38 @@ the diel-activity profile used for intervention timing.
 
 ---
 
+## 23. Data Quality: per-device jitter and data rate
+
+- `GET /monitoring/data-quality`: new per-device field
+  **`jitter_s: float | null`**: jitter as in RFC 3550, without its smoothing.
+  It is the mean of |delay(i) - delay(i-1)| over consecutive measured live
+  readings, ordered by `timestamp` then `id` (send order), in seconds. Same rows
+  and `timestamp` window as `avg/min/max_delay_s`. A steady device clock offset
+  cancels out, and a clock correction counts once as one step. Null with fewer
+  than 2 measured readings, never 0 for "unknown".
+- Data rate. Migration `c4d5e6f7a8b9` adds the nullable
+  `mqtt_traffic_hourly.byte_count`: MQTT payload bytes per device, type and
+  hour. Existing buckets stay NULL (no backfill). A bucket that ever counts
+  an unmeasured message stays NULL.
+- `GET /monitoring/data-quality`:
+  - New report field **`rate_measured_since`**: the later of the window start
+    (rounded down to the hour) and the first whole hour after the last
+    unmeasured bucket (the deploy hour mixes measured and unmeasured buckets).
+    Null when no byte count covers the window. Traffic buckets are kept
+    `MONITOR_TRAFFIC_RETENTION_DAYS` (30) days, so a longer window has a later
+    start.
+  - New per-device field **`bytes_received: int | null`**: live, measured
+    payload bytes of stored messages, in hourly buckets (server receive time)
+    from `rate_measured_since` up to the window end.
+  - New per-device field **`avg_bitrate_bps: float | null`**: `bytes_received`
+    × 8 / seconds from `rate_measured_since` to the window end.
+  - A device that sent nothing gets a real 0. Both are null when nothing is
+    measured.
+  - Payload only: this is not MQTT/TCP overhead and not the radio link rate.
+    Devices do not report that.
+
+---
+
 ## Files changed (summary)
 
 | Area | Files |

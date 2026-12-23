@@ -472,7 +472,7 @@ async def on_message(client, topic, payload, qos, properties):
                                   device_uuid=device_uuid, detail=str(e))
             return
 
-        recorder.record_message(db, device.id, base_event_type, is_test)
+        recorder.record_message(db, device.id, base_event_type, is_test, nbytes=len(payload))
 
 @mqtt.on_disconnect()
 def on_disconnect(client, packet, exc=None):

@@ -71,6 +71,38 @@ class TestRecorder:
         record_message(db_session, device.id, "sensor_data", True)
         assert db_session.query(MqttTrafficHourly).count() == 3
 
+    def test_byte_count_adds_up_and_unknown_stays_unknown(self, db_session, make_device):
+        device = make_device()
+        record_message(db_session, device.id, "sensor_data", False, nbytes=100)
+        record_message(db_session, device.id, "sensor_data", False, nbytes=50)
+        assert db_session.query(MqttTrafficHourly).one().byte_count == 150
+        # One unmeasured message makes the bucket's bytes unknown, for good:
+        # a later measured message must not turn it into an undercount.
+        record_message(db_session, device.id, "sensor_data", False)
+        record_message(db_session, device.id, "sensor_data", False, nbytes=10)
+        row = db_session.query(MqttTrafficHourly).one()
+        assert (row.message_count, row.byte_count) == (4, None)
+
+    def test_byte_count_on_concurrent_insert_retry(self, db_session, make_device, monkeypatch):
+        """The IntegrityError retry (another writer created the bucket between our
+        select and insert) adds bytes, and keeps an unmeasured bucket unknown."""
+        from sqlalchemy.orm import Query
+        from app.monitoring.recorder import _hour_bucket
+        device = make_device()
+        for event_type, existing in (("sensor_data", 100), ("mosquito_data", None)):
+            db_session.add(MqttTrafficHourly(bucket_start=_hour_bucket(), device_id=device.id,
+                                             event_type=event_type, is_test=False,
+                                             message_count=1, byte_count=existing))
+        db_session.commit()
+        # Make the recorder miss the existing row, so its insert collides.
+        monkeypatch.setattr(Query, "first", lambda self: None)
+        record_message(db_session, device.id, "sensor_data", False, nbytes=40)
+        record_message(db_session, device.id, "mosquito_data", False, nbytes=40)
+        monkeypatch.undo()
+        rows = {r.event_type: r for r in db_session.query(MqttTrafficHourly).all()}
+        assert (rows["sensor_data"].message_count, rows["sensor_data"].byte_count) == (2, 140)
+        assert (rows["mosquito_data"].message_count, rows["mosquito_data"].byte_count) == (2, None)
+
     def test_record_error_truncates_and_stores(self, db_session):
         record_error(db_session, "invalid_payload", topic="t" * 300, detail="d" * 600)
         row = db_session.query(MqttIngestError).one()
@@ -94,6 +126,7 @@ class TestIngestInstrumentation:
         assert row.device_id == device.id
         assert row.event_type == "sensor_data"
         assert row.message_count == 1
+        assert row.byte_count == len(json.dumps(_sensor_payload()).encode())
         assert recorder.broker_state["last_message_at"] is not None
         assert db_session.query(MqttIngestError).count() == 0
 
