@@ -149,7 +149,7 @@ def test_section_math_and_test_mode_excluded(client, as_user, world, db_session)
     assert body["period_complete"] is True and body["period_end"] == "2026-03-12T00:00:00"
 
     det = body["detections"]
-    assert {g["name"]: g["count"] for g in det["by_genus"]} == {"aedes": 2, "anopheles": 1, "culex": 1}
+    assert {g["name"]: g["count"] for g in det["by_genus"]} == {"Aedes": 2, "Anopheles": 1, "Culex": 1}
     assert {g["name"]: g["count"] for g in det["by_sex"]} == {"female": 3, "male": 1}
     assert {g["name"]: g["count"] for g in det["by_species"]} == {"Aedes aegypti": 2, "Unknown": 2}
     assert {r["region"]: r["count"] for r in det["by_region"]} == {"Ashanti": 3, "Volta": 1}
@@ -199,6 +199,43 @@ def test_measured_zero_previous_period_does_give_a_change(client, as_user, world
     assert (s["detections"], s["previous_detections"], s["previous_devices_reporting"]) == (1, 0, 1)
     assert s["change"] == 1 and s["change_pct"] is None   # no pct against a 0 base
 
+
+
+def test_no_report_this_period_gives_no_change(client, as_user, world, db_session):
+    """The mirror case: the previous period was measured but no trap reported
+    in this one. Its 0 is "not measured", so no fall may be claimed."""
+    _event(db_session, world["d1"], PREV, count=5)
+    as_user(world["user"])
+    s = _get(client)["summary"]
+    assert (s["no_device_reported"], s["previous_detections"]) == (True, 5)
+    assert s["change"] is None and s["change_pct"] is None
+
+
+def test_genus_case_variants_are_one_genus(client, as_user, world, db_session):
+    """MQTT stores "aedes", a CSV import "Aedes ": one genus, shown capitalised."""
+    _event(db_session, world["d1"], IN, genus="aedes")
+    _event(db_session, world["d1"], IN, genus="Aedes ")
+    _event(db_session, world["d1"], IN, genus="")
+    _event(db_session, world["d1"], IN, genus=None)
+    as_user(world["user"])
+    det = _get(client)["detections"]
+    assert {g["name"]: g["count"] for g in det["by_genus"]} == {"Aedes": 2, "Unknown": 2}
+
+
+def test_genus_heatmap_merges_case_variants_like_the_breakdown(db_session, world):
+    """The home page's breakdown and heatmap sit side by side: both must show
+    one "Aedes" row for "aedes" (MQTT) and "Aedes " (CSV)."""
+    from app.service.dashboard_service import DashboardService
+    now = datetime.utcnow()
+    _event(db_session, world["d1"], now - timedelta(hours=2), genus="aedes")
+    _event(db_session, world["d1"], now - timedelta(hours=1), genus="Aedes ")
+    gb = {k: "day" for k in (
+        "totals_group_by", "chart_group_by", "gender_group_by", "region_group_by",
+        "sensor_status_group_by", "breakdown_group_by", "correlation_group_by",
+        "genus_heatmap_group_by", "hourly_group_by")}
+    res = DashboardService(db_session).get_dashboard(**gb)
+    assert res.genus_heatmap.genera == ["Aedes"]
+    assert [(i.name, i.count) for i in res.breakdown.genus] == [("Aedes", 2)]
 
 def test_monthly_compares_the_month_before(client, as_user, world, db_session):
     _event(db_session, world["d1"], datetime(2026, 2, 12), count=1)          # first instant in
@@ -515,6 +552,15 @@ def test_pdf_renders_a_no_data_period_without_zero_filling(client, as_user, worl
     assert "nothing to compare" in joined and "+0" not in joined
     assert render_report_pdf(report).startswith(b"%PDF")
 
+
+
+def test_pdf_says_no_comparison_when_this_period_had_no_report():
+    report = _blank_report(summary=Summary(
+        detections=0, detection_events=0, no_device_reported=True, previous_detections=5,
+        previous_devices_reporting=1, devices_reporting=0, devices_total=2, regions_covered=[]))
+    joined = " ".join(_texts(report))
+    assert "No device reported in this period, so there is nothing to compare" in joined
+    assert "-5" not in joined
 
 def test_renderer_is_pure_and_distinguishes_null_from_zero():
     report = _blank_report(

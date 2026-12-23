@@ -589,7 +589,10 @@ class DashboardService:
 
         return DashboardBreakdown(
             sex=sex_items,
-            genus=get_breakdown_for_column(MosquitoIndividualReading.genus),
+            # Same normalisation as the sex tab: "aedes" (MQTT) and "Aedes "
+            # (CSV) are one genus, not two bars.
+            genus=[BreakdownItem(name=item.name.capitalize(), count=item.count)
+                   for item in get_breakdown_for_column(genus_norm)],
             species=get_breakdown_for_column(MosquitoIndividualReading.species),
             age_group=get_breakdown_for_column(MosquitoIndividualReading.age_group),
             group_by=group_by,
@@ -751,7 +754,8 @@ class DashboardService:
         grid: dict[tuple, int] = {}
         genera: set[str] = set()
         for genus, ts, count in q.all():
-            genus = (str(genus).strip() or "Unknown")
+            # Same grouping as the genus breakdown: "aedes" / "Aedes " are one row.
+            genus = (str(genus).strip().capitalize() or "Unknown")
             key = bucket_key(ts)
             if key not in bucket_set:
                 # ts maps outside the window's bucket range; skip defensively.

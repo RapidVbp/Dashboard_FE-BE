@@ -91,6 +91,9 @@ def _summary_blocks(report: SurveillanceReport) -> list[Block]:
         # against an unmeasured window would claim a rise nobody observed.
         change = ("No device reported in the previous period, so there is "
                   "nothing to compare this period against.")
+    elif s.devices_reporting == 0:
+        change = ("No device reported in this period, so there is nothing to "
+                  "compare with the previous period.")
     elif s.change is None:
         change = "No comparison while the period includes today, which is still in progress."
     else:

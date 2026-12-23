@@ -1202,6 +1202,20 @@ the diel-activity profile used for intervention timing.
 
 ---
 
+## 24. Surveillance report: no fall claimed after an outage; one name per genus
+
+- `GET /reports/surveillance` (and the PDF): `summary.change` / `change_pct`
+  are now also null when **no device reported in the current period**. The
+  previous period's count is not compared with an unmeasured 0, the same rule
+  that already applied the other way round. The PDF says why.
+- Dashboard breakdown `genus` (`DashboardBreakdown.genus`, also the report's
+  `detections.by_genus`) groups genus case- and space-insensitively and shows
+  it capitalised. For example, "aedes" (MQTT) and "Aedes " (CSV) are now one
+  "Aedes" row, not two. NULL and empty genus are one "Unknown" row. This is the
+  same rule the sex tab already used.
+
+---
+
 ## Files changed (summary)
 
 | Area | Files |

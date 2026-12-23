@@ -11,6 +11,7 @@ import type { Cluster } from '@/types/api'
 import { useMosquitoFilterOptions } from '@/hooks/mosquito'
 import { downloadCsv, type CsvColumn } from '@/lib/csv'
 import { formatTimestamp, parseApiDate } from '@/lib/date'
+import StakeholderSummary from '@/components/reports/StakeholderSummary'
 import { downloadSurveillanceReportPdf, type ReportPeriod, type SurveillanceReport } from '@/queries/monitoring/monitoringQueries'
 
 const NO_DATA = 'No data for this period.'
@@ -155,7 +156,11 @@ function Report({ r }: { r: SurveillanceReport }) {
   const change = nothingMeasured
     ? `No device reported in this period or in the previous one (${day(r.previous_start)} – ${lastDay(r.previous_end)}), so there is nothing to compare.`
     : s.change === null
-      ? `No comparison while the period includes today, which is still in progress. Previous period: ${prev}.`
+      ? !r.period_complete
+        ? `No comparison while the period includes today, which is still in progress. Previous period: ${prev}.`
+        : s.devices_reporting === 0
+          ? `No comparison: no device reported in this period. Previous period: ${prev}.`
+          : `No comparison: no device reported in the previous period (${day(r.previous_start)} – ${lastDay(r.previous_end)}).`
       : s.change_pct === null
         ? `${sign(s.change)}${s.change.toLocaleString()} vs ${prev}; no % change (previous period had 0).`
         : `${sign(s.change)}${s.change.toLocaleString()} (${sign(s.change_pct)}${s.change_pct}%) vs ${prev}.`
@@ -288,6 +293,7 @@ export default function ReportsPage() {
   // Week and month always run back from today; only a date range picks its end.
   const end = period === 'custom' ? rangeEnd : today()
   const [region, setRegion] = useState('')
+  const [view, setView] = useState<'full' | 'summary'>('full')
   const [clusterId, setClusterId] = useState('')
   const { data: options } = useMosquitoFilterOptions()
   // Super admin only: everyone else sees a single cluster, so a picker there
@@ -354,6 +360,13 @@ export default function ReportsPage() {
             </label>
           )}
           <label className="text-xs text-gray-500 flex flex-col gap-1">
+            View
+            <select value={view} onChange={(e) => setView(e.target.value as 'full' | 'summary')} className={control}>
+              <option value="full">Full report</option>
+              <option value="summary">Stakeholder summary</option>
+            </select>
+          </label>
+          <label className="text-xs text-gray-500 flex flex-col gap-1">
             Region
             <select value={region} onChange={(e) => setRegion(e.target.value)} className={control}>
               <option value="">All regions</option>
@@ -368,7 +381,7 @@ export default function ReportsPage() {
           {pdfError && <span role="alert" className="text-xs text-red-500">{pdfError}</span>}
           <button onClick={downloadPdf} disabled={!data || pdfBusy}
             className={`${control} flex items-center gap-2 disabled:opacity-40`}>
-            <FileDown size={15} /> {pdfBusy ? 'Preparing…' : 'Download PDF'}
+            <FileDown size={15} /> {pdfBusy ? 'Preparing…' : view === 'summary' ? 'Download full report PDF' : 'Download PDF'}
           </button>
           <button onClick={() => window.print()} disabled={!data} className={`${control} flex items-center gap-2 disabled:opacity-40`}>
             <Printer size={15} /> Print / Save as PDF
@@ -387,7 +400,10 @@ export default function ReportsPage() {
       ) : error || !data ? (
         <p className="text-sm text-red-500">{error?.message || 'Failed to load the report.'}</p>
       ) : (
-        <Report r={data} />
+        view === 'summary'
+          ? <StakeholderSummary r={data} period={`${day(data.period_start)} – ${lastDay(data.period_end)} (UTC)`}
+              previousPeriod={`${day(data.previous_start)} – ${lastDay(data.previous_end)}`} />
+          : <Report r={data} />
       )}
     </div>
   )

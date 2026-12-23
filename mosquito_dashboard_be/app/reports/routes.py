@@ -369,9 +369,10 @@ def surveillance_report(
     # mosquito_total is then 0 because no trap reported, not because no
     # mosquitoes were caught, and subtracting it manufactures a trend: the
     # first report after an outage would claim a rise against a window nobody
-    # measured. Null means "cannot compare", which is the truth.
+    # measured. The same holds the other way round: a period with no reporting
+    # trap must not claim a fall. Null means "cannot compare", which is the truth.
     change = (current["mosquito_total"] - previous["mosquito_total"]
-              if complete and prev_reporting else None)
+              if complete and reporting and prev_reporting else None)
 
     dash = DashboardService(session)
     breakdown = dash._compute_breakdown(ids, start, last, "custom")
