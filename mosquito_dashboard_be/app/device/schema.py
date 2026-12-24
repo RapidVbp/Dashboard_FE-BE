@@ -6,6 +6,7 @@ import uuid
 from app.authentication.schema import UserResponse
 from utils.trap_status import parse_trap_status
 from utils.guest_context import guest_request
+from app.device.late_upload import LATE, LATE_AFTER, OVER_30_DAYS, OVER_30_DAYS_AFTER, upload_status
 
 
 class HidesDeviceUuidFromGuests(BaseModel):
@@ -167,7 +168,25 @@ class SensorDataPayload(BaseModel):
         return parse_trap_status(v, default=False)
 
 
-class SensorDataResponse(BaseModel):
+class UploadTiming(BaseModel):
+    """received_at + the late-upload flags (app/device/late_upload.py).
+    Needs a `timestamp` field on the model it is mixed into."""
+    received_at: Optional[datetime] = Field(None, description="Server UTC time the row arrived over MQTT. Null = not measured (CSV import, HTTP post, older rows, no device timestamp).")
+
+    @computed_field(description=f"Arrived more than {LATE_AFTER.total_seconds() / 3600:g} h after capture (received_at - timestamp). Null when received_at is null.")
+    @property
+    def late(self) -> Optional[bool]:
+        status = upload_status(self.timestamp, self.received_at)
+        return None if status is None else status in (LATE, OVER_30_DAYS)
+
+    @computed_field(description=f"Arrived more than {OVER_30_DAYS_AFTER.days} days after capture (also late). Null when received_at is null.")
+    @property
+    def over_30_days(self) -> Optional[bool]:
+        status = upload_status(self.timestamp, self.received_at)
+        return None if status is None else status == OVER_30_DAYS
+
+
+class SensorDataResponse(UploadTiming):
     id: int
     device_id: int
     timestamp: datetime
@@ -317,7 +336,7 @@ class MosquitoIndividualResponse(MosquitoIndividualPayload, HidesDeviceUuidFromG
     model_config = ConfigDict(from_attributes=True)
 
 
-class MosquitoEventResponse(HidesDeviceUuidFromGuests):
+class MosquitoEventResponse(UploadTiming, HidesDeviceUuidFromGuests):
     id: int = Field(..., description="ID of the mosquito event batch")
     device_id: int = Field(..., description="ID of the device")
     timestamp: datetime = Field(..., description="When the event batch was recorded")

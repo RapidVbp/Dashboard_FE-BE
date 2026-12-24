@@ -24,13 +24,15 @@ from utils.protected_route import get_current_user, get_current_user_or_guest
 
 T0 = datetime(2026, 3, 1, 12, 0, 0, 123456)
 # Helpers write the pre-battery_pct/p_mosq/exclusion header, i.e. an older export file.
-OLDER_MISSING = imports.OPTIONAL_COLUMNS | {"excluded", "exclusion_reason"}  # = | EXCLUSION_COLUMNS
+# received_at / upload (late uploads) came after all of these.
+UPLOAD_COLUMNS = {"received_at", "upload"}
+OLDER_MISSING = imports.OPTIONAL_COLUMNS | {"excluded", "exclusion_reason"} | UPLOAD_COLUMNS  # = | EXCLUSION_COLUMNS
 SENSOR_HEADER = ",".join(c for c in imports.EXPORT_COLUMNS[imports.SENSOR] if c not in OLDER_MISSING)
 MOSQUITO_HEADER = ",".join(c for c in imports.EXPORT_COLUMNS[imports.MOSQUITO] if c not in OLDER_MISSING)
 # With battery_pct / p_mosq, but from before the exclusion columns.
 EXCLUSION_COLUMNS = {"excluded", "exclusion_reason"}
-FULL_SENSOR_HEADER = ",".join(c for c in imports.EXPORT_COLUMNS[imports.SENSOR] if c not in EXCLUSION_COLUMNS)
-FULL_MOSQUITO_HEADER = ",".join(c for c in imports.EXPORT_COLUMNS[imports.MOSQUITO] if c not in EXCLUSION_COLUMNS)
+FULL_SENSOR_HEADER = ",".join(c for c in imports.EXPORT_COLUMNS[imports.SENSOR] if c not in EXCLUSION_COLUMNS | UPLOAD_COLUMNS)
+FULL_MOSQUITO_HEADER = ",".join(c for c in imports.EXPORT_COLUMNS[imports.MOSQUITO] if c not in EXCLUSION_COLUMNS | UPLOAD_COLUMNS)
 
 
 @pytest.fixture
@@ -111,7 +113,9 @@ def export(client, db, owner, dataset):
 
 
 def without_id(text):
-    return [row[1:] for row in csv.reader(io.StringIO(text))]
+    # Also drops the trailing received_at / upload: an import never carries
+    # the live arrival time, so re-imported rows export them blank.
+    return [row[1:-2] for row in csv.reader(io.StringIO(text))]
 
 
 def wipe_rows(db):

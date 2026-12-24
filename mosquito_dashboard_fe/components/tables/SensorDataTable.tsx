@@ -11,6 +11,8 @@ import Pagination from "@/components/Pagination";
 import { resolvePage, fetchAllPages, DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { useRole } from "@/hooks/useRole";
 import { batteryVoltage, externalHumidity, externalTemp, internalHumidity, internalPressure, internalTemp } from "@/lib/reading";
+import { LateBadge, uploadLabel } from "./LateBadge";
+import { formatTimestamp } from "@/lib/date";
 import ExclusionControl, { ExcludedBadge, exclusionCsv, exclusionTitle, excludedCellClass, useCanManageCluster } from "./ExclusionControl";
 
 type SensorColumn = {
@@ -21,18 +23,6 @@ type SensorColumn = {
   csv: (row: SensorReadingRow) => string;
 };
 
-function formatDate(iso: string | undefined): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  return date.toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
 
 const num = (v: number | null | undefined, unit = ""): string =>
   v === null || v === undefined ? "—" : `${Number(v.toFixed(2))}${unit}`;
@@ -50,7 +40,7 @@ const SENSOR_COLUMNS: SensorColumn[] = [
     header: "Date",
     thClass: "text-center",
     tdClass: centered,
-    cell: (r) => formatDate(r.timestamp),
+    cell: (r) => formatTimestamp(r.timestamp),
     csv: (r) => r.timestamp ?? "",
   },
   { header: "Int Temp (°C)", thClass: "text-center", tdClass: centered, cell: (r) => num(internalTemp(r)), csv: (r) => num(internalTemp(r)) },
@@ -72,6 +62,8 @@ const SENSOR_COLUMNS: SensorColumn[] = [
     csv: (r) => (r.trap_status ? "On" : "Off"),
   },
   { header: "Excluded", thClass: "text-center", tdClass: centered, cell: (r) => <ExcludedBadge row={r} />, csv: exclusionCsv },
+  { header: "Upload", thClass: "text-center", tdClass: centered, cell: (r) => <LateBadge row={r} />, csv: uploadLabel },
+  { header: "Arrived", thClass: "text-center", tdClass: centered, cell: (r) => formatTimestamp(r.received_at), csv: (r) => r.received_at ?? "" },
 ];
 
 interface SensorDataTableProps {

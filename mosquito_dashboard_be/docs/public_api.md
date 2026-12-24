@@ -138,7 +138,7 @@ while True:
   this API: it is what the traps authenticate their uplinks with. The
   dashboard's CSV import reads `device_id`, and still accepts a `device_uuid`
   column from files exported before this change.
-- `excluded` and `exclusion_reason` are the LAST two columns of
+- `excluded` and `exclusion_reason` follow the original columns of
   sensor-readings and mosquito-events (in the list endpoints too). An admin
   may exclude a bad reading or detection from analysis: the row is still
   returned unchanged, with `excluded` = `True` (CSV) / `true` (JSON) and the
@@ -147,6 +147,15 @@ while True:
   drop them before your own analysis (e.g. `excluded != True`). The CSV
   import accepts these columns but ignores them: imported rows are always
   included, and files without them still import.
+- `received_at` and `upload` are the LAST two columns of sensor-readings and
+  mosquito-events (in the list endpoints too). Devices store readings while
+  offline and upload them later: `received_at` is the server UTC time the row
+  arrived, and `upload` is `on time`, `late` (arrived more than 1 hour after
+  its `timestamp`) or `over 30 days` (more than 30 days after; also late).
+  Late data is kept and counted like any other. Both are blank / `null` when
+  the arrival time was not measured (CSV imports, rows stored before this was
+  recorded, messages without a device timestamp). The CSV import accepts these
+  columns but ignores them.
 
 ## Rate limits
 

@@ -11,10 +11,14 @@ import Pagination from "@/components/Pagination";
 import { resolvePage, fetchAllPages, DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { useRole } from "@/hooks/useRole";
 import { detectionConfidence } from "@/lib/reading";
-import type { Exclusion } from "@/types/api";
+import type { Exclusion, UploadTiming } from "@/types/api";
+import { LateBadge, uploadLabel } from "./LateBadge";
+import { formatTimestamp } from "@/lib/date";
 import ExclusionControl, { ExcludedBadge, exclusionCsv, exclusionTitle, excludedCellClass, useCanManageCluster } from "./ExclusionControl";
 
-export type HistoricalDataRow = Partial<Exclusion> & {
+export type HistoricalDataRow = Partial<Exclusion> & Partial<UploadTiming> & {
+  /** Raw capture time (ISO), for the late-upload delay. */
+  timestamp?: string;
   /** Event id + device uuid/cluster: present on fetched rows, needed for the exclude action. */
   id?: number;
   deviceUuid?: string | null;
@@ -86,20 +90,10 @@ const HISTORICAL_COLUMNS: HistoricalColumn[] = [
   { header: "Genus confidence", thClass: "text-center", tdClass: "px-5 py-5 whitespace-nowrap font-raleway text-center", cell: (r) => r.genusConf, csv: (r) => r.genusConf },
   { header: "Sex confidence", thClass: "text-center", tdClass: "px-5 py-5 whitespace-nowrap font-raleway text-center", cell: (r) => r.sexConf, csv: (r) => r.sexConf },
   { header: "Excluded", thClass: "text-center", tdClass: "px-5 py-5 whitespace-nowrap font-raleway text-center", cell: (r) => <ExcludedBadge row={r} />, csv: exclusionCsv },
+  { header: "Upload", thClass: "text-center", tdClass: "px-5 py-5 whitespace-nowrap font-raleway text-center", cell: (r) => <LateBadge row={r} />, csv: uploadLabel },
+  { header: "Arrived", thClass: "text-center", tdClass: "px-5 py-5 whitespace-nowrap font-raleway text-center", cell: (r) => formatTimestamp(r.received_at), csv: (r) => (r.received_at ? formatTimestamp(r.received_at) : "") },
 ];
 
-function formatDate(iso: string | undefined): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  return date.toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true
-  });
-}
 
 // `||` not `??`: an empty string (MQTT sends sex "") shows as "—" too.
 function toRow(event: MosquitoEvent): HistoricalDataRow {
@@ -111,8 +105,12 @@ function toRow(event: MosquitoEvent): HistoricalDataRow {
     excluded_at: event.excluded_at ?? null,
     exclusion_reason: event.exclusion_reason ?? null,
     excluded_by_name: event.excluded_by_name ?? null,
+    timestamp: event.timestamp,
+    received_at: event.received_at ?? null,
+    late: event.late ?? null,
+    over_30_days: event.over_30_days ?? null,
     device: (typeof reading?.device_uuid === "string" ? reading.device_uuid : undefined) ?? String(event.device_id ?? "—"),
-    date: formatDate(event.timestamp ?? reading?.detection_timestamp),
+    date: formatTimestamp(event.timestamp ?? reading?.detection_timestamp),
     sex: reading?.sex || "—",
     ageGroup: reading?.age_group || "—",
     genus: reading?.genus || "—",

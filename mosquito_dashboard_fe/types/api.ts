@@ -26,7 +26,17 @@ export type SensorReading = {
   trap_status: boolean | null;
   /** Gateway↔Listener link. false = "no detections" cannot be trusted. */
   esp1_link_alive: boolean | null;
-} & Exclusion;
+} & Exclusion & Partial<UploadTiming>;
+
+/** When a stored-offline row reached the server (UploadTiming in schema.py).
+ * All null = not measured (CSV import, older rows): lateness unknown. */
+export type UploadTiming = {
+  received_at: string | null;
+  /** Arrived more than 1 h after capture. */
+  late: boolean | null;
+  /** Arrived more than 30 days after capture (also late). */
+  over_30_days: boolean | null;
+};
 
 /** Admin exclusion flag on a reading/event. The row is still listed (greyed
  * out) but left out of every chart, total and report. Null = included. */

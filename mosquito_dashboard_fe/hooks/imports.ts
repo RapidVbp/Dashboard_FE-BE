@@ -18,17 +18,18 @@ export const EXPORT_COLUMNS: Record<ImportKind, string[]> = {
     "id", "timestamp", "device_id", "device_name", "region", "community", "cluster_id",
     "external_temperature", "internal_temperature", "external_humidity", "internal_humidity",
     "external_pressure", "internal_pressure", "external_light", "battery_voltage", "trap_status",
-    "battery_pct", "excluded", "exclusion_reason",
+    "battery_pct", "excluded", "exclusion_reason", "received_at", "upload",
   ],
   "mosquito-events": [
     "id", "timestamp", "device_id", "device_name", "region", "community", "cluster_id",
     "count", "detection_timestamp", "species", "genus", "age_group", "sex",
-    "p_mosq", "excluded", "exclusion_reason",
+    "p_mosq", "excluded", "exclusion_reason", "received_at", "upload",
   ],
 }
 // Present in the export, ignored on import. An exclusion is never imported
-// (there is no excluder): imported rows are always included.
-export const IGNORED_COLUMNS = ["id", "device_name", "region", "community", "cluster_id", "excluded", "exclusion_reason"]
+// (there is no excluder): imported rows are always included. Nor is the
+// server arrival time (received_at / upload): an imported row wasn't received live.
+export const IGNORED_COLUMNS = ["id", "device_name", "region", "community", "cluster_id", "excluded", "exclusion_reason", "received_at", "upload"]
 // Added to the export later; optional on import (absent or empty → stored empty).
 export const OPTIONAL_COLUMNS = ["battery_pct", "p_mosq"]
 

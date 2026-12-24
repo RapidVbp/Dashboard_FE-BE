@@ -6,9 +6,9 @@ dataset: same column names, raw values, ISO-8601 UTC timestamps. The
 informational columns (id, device_name, region, community, cluster_id) may be
 present and are ignored — the device is identified by device_id alone (files
 exported while the public API still published device_uuid are still accepted,
-by that column), and ids are assigned fresh. So are excluded /
-exclusion_reason: an exclusion is
-never imported (there is no excluder), the imported row is included. Timestamps
+by that column), and ids are assigned fresh. So are received_at / upload
+(an imported row has no live arrival time) and excluded / exclusion_reason:
+an exclusion is never imported (there is no excluder), the imported row is included. Timestamps
 are stored exactly as in the file, future ones included (a device clock
 running ahead; ingest keeps those too). battery_pct / p_mosq were added to the export later and
 are optional, so older exports still import (absent or empty → NULL).
@@ -62,8 +62,10 @@ MOSQUITO = "mosquito-events"
 # excluded / exclusion_reason are ignored too: an exclusion is an admin's
 # decision on the stored row (who, when, why), not data — an imported row is
 # always included, and older files without these columns still import.
+# received_at / upload too: they describe how the row reached the server over
+# MQTT; an imported row was not received live, so its received_at stays NULL.
 IGNORED_COLUMNS = {"id", "device_name", "region", "community", "cluster_id",
-                   "excluded", "exclusion_reason"}
+                   "excluded", "exclusion_reason", "received_at", "upload"}
 # Export columns that older exports lack: accepted when present, NULL when not.
 # In the duplicate check a blank file cell matches any stored value (so an older
 # file re-imported over rows that carry these values is still a duplicate); a

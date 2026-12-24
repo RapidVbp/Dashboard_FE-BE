@@ -43,7 +43,8 @@ import DownloadCsvButton from "@/components/tables/DownloadCsvButton";
 import ColumnVisibilityDropdown, { useColumnVisibility } from "@/components/tables/ColumnVisibilityDropdown";
 import SensorDataTable from "@/components/tables/SensorDataTable";
 import ExclusionControl, { ExcludedBadge, exclusionCsv, exclusionTitle, excludedCellClass, useCanManageCluster } from "@/components/tables/ExclusionControl";
-import type { Exclusion } from "@/types/api";
+import type { Exclusion, UploadTiming } from "@/types/api";
+import { LateBadge, uploadLabel } from "@/components/tables/LateBadge";
 
 // A missing reading is unknown, not zero — `|| 0` would render "0 °C" / "0 V"
 // for a device that has never reported, which reads as a real measurement.
@@ -68,14 +69,18 @@ function formatTimestamp(iso: string | undefined): string {
   });
 }
 
-type MosquitoTableRow = Partial<Exclusion> & { eventId: number; species: string; genus: string; ageGroup: string; sex: string; iso: string; mosqConf: string; genusConf: string; sexConf: string };
+type MosquitoTableRow = Partial<Exclusion> & Partial<UploadTiming> & { timestamp?: string; eventId: number; species: string; genus: string; ageGroup: string; sex: string; iso: string; mosqConf: string; genusConf: string; sexConf: string };
 
-// The event's exclusion flag, carried onto each of its table rows.
+// The event's exclusion flag and upload timing, carried onto each of its table rows.
 const exclusionOf = (event: MosquitoEvent) => ({
   eventId: event.id,
   excluded_at: event.excluded_at ?? null,
   exclusion_reason: event.exclusion_reason ?? null,
   excluded_by_name: event.excluded_by_name ?? null,
+  timestamp: event.timestamp,
+  received_at: event.received_at ?? null,
+  late: event.late ?? null,
+  over_30_days: event.over_30_days ?? null,
 });
 
 // A single column definition drives both the table cell and the CSV export,
@@ -127,6 +132,8 @@ const MOSQUITO_COLUMNS: MosquitoColumn[] = [
     csv: (r) => formatTimestamp(r.iso),
   },
   { header: "Excluded", thClass: "text-center", tdClass: "px-5 py-4 text-center", cell: (r) => <ExcludedBadge row={r} />, csv: exclusionCsv },
+  { header: "Upload", thClass: "text-center", tdClass: "px-5 py-4 whitespace-nowrap text-center", cell: (r) => <LateBadge row={r} />, csv: uploadLabel },
+  { header: "Arrived", thClass: "text-center", tdClass: "px-5 py-4 text-gray-600 text-center", cell: (r) => formatTimestamp(r.received_at ?? undefined), csv: (r) => (r.received_at ? formatTimestamp(r.received_at) : "") },
 ];
 
 function normalizeCoordinate(value: unknown, maxAbs: number): number | null {

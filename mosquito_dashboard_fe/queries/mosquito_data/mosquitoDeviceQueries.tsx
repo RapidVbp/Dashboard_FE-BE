@@ -1,8 +1,8 @@
 import { apiFetch } from "@/api/base";
-import type { Exclusion } from "@/types/api";
+import type { Exclusion, UploadTiming } from "@/types/api";
 import { appendPagination, DEFAULT_PAGE_SIZE, type PaginationParams, type Paginated } from "@/lib/pagination";
 
-export type MosquitoEvent = Partial<Exclusion> & {
+export type MosquitoEvent = Partial<Exclusion> & Partial<UploadTiming> & {
 	id: number;
 	timestamp: string;
 	device_id?: number;

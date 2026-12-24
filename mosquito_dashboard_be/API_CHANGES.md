@@ -1216,6 +1216,34 @@ the diel-activity profile used for intervention timing.
 
 ---
 
+## 25. Late uploads flagged
+
+Devices store readings while offline and upload them later. Data of any age is
+still accepted; late rows are now flagged. Thresholds live in one place,
+`app/device/late_upload.py` (`LATE_AFTER` = 1 h, `OVER_30_DAYS_AFTER` = 30 days).
+
+- Sensor readings (`SensorDataResponse`, so also `SensorReadingWithDeviceResponse`
+  and `DeviceResponse.latest_reading`) and mosquito events
+  (`MosquitoEventResponse`) gain:
+  - **`received_at: datetime | null`**: server UTC time the row arrived over MQTT.
+  - **`late: bool | null`**: `received_at - timestamp` is over 1 hour.
+  - **`over_30_days: bool | null`**: over 30 days (such a row is also `late`).
+  - All three are null when `received_at` is null (CSV imports, HTTP posts,
+    rows stored before the column existed, MQTT without a device timestamp):
+    lateness is unknown, never guessed. A negative delay (device clock ahead)
+    is not late.
+  - Endpoints: `GET /devices/sensor-readings`,
+    `GET /devices/uuid/{uuid}/sensor-readings`,
+    `GET /devices/uuid/{uuid}/mosquito-events`, `GET /mosquito`, and the
+    exclude/include responses. Computed on read; no migration.
+- Public API (`/api/v1/sensor-readings`, `/api/v1/mosquito-events`,
+  `/api/v1/export`): two columns appended after `exclusion_reason`:
+  `received_at` and `upload` (`on time` / `late` / `over 30 days`, blank or
+  null when unknown). The CSV import accepts and ignores both.
+- No `late` filter on the list endpoints yet.
+
+---
+
 ## Files changed (summary)
 
 | Area | Files |
@@ -1232,3 +1260,4 @@ the diel-activity profile used for intervention timing.
 | Device health | `app/monitoring/device_health.py`, `app/monitoring/{data_quality,schema}.py`, `app/device/schema.py`, `app/core/main.py`, `tests/test_device_health.py`; FE: `app/(dashboard)/device-health/page.tsx`, `components/devices/DeviceHealth.tsx`, `app/(dashboard)/devices/[id]/page.tsx`, `app/(dashboard)/layout.tsx`, `components/layout/Sidebar.tsx`, `hooks/monitoring.ts`, `queries/monitoring/monitoringQueries.ts` |
 | System performance | `app/monitoring/system_performance.py`, `app/monitoring/{model_performance,device_health}.py`, `tests/test_system_performance.py`, `tests/test_model_performance.py`; FE: `app/(dashboard)/model-performance/page.tsx`, `queries/monitoring/monitoringQueries.ts` |
 | Dashboard charts | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `app/service/dashboard_service.py` |
+| Late uploads | `app/device/late_upload.py`, `app/device/schema.py`, `app/api_access/queries.py`, `app/device/imports.py`, `docs/public_api.md`, `tests/test_late_uploads.py`; FE: `components/tables/LateBadge.tsx`, `components/tables/{SensorDataTable,HistoricalDataTable}.tsx`, `app/(dashboard)/map/sensor/[id]/page.tsx`, `types/api.ts`, `queries/mosquito_data/mosquitoDeviceQueries.tsx`, `hooks/imports.ts` |

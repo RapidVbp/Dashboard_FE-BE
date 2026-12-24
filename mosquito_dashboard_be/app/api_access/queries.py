@@ -26,6 +26,7 @@ from app.device.models import (
     LIVE_MOSQUITO_EVENT,
     LIVE_SENSOR_READING,
 )
+from app.device.late_upload import upload_status_sql
 
 # ── Datasets ─────────────────────────────────────────────────────────────────
 # Ordered name → column expression. The order here IS the documented CSV
@@ -51,10 +52,15 @@ SENSOR_READING_COLUMNS = {
     # Appended (not next to battery_voltage) so positional CSV readers of the
     # older column order keep working.
     "battery_pct": SensorDeviceReading.battery_pct,
-    # Admin exclusion flag, always LAST: True, or null/blank when included.
+    # Admin exclusion flag: True, or null/blank when included.
     # Excluded rows are still listed/exported; they're left out of analysis.
     "excluded": case((SensorDeviceReading.excluded_at.isnot(None), True)),
     "exclusion_reason": SensorDeviceReading.exclusion_reason,
+    # Appended after the exclusion pair so positional readers keep working.
+    # Server arrival time (blank = not measured) and "on time" / "late" /
+    # "over 30 days" (blank when unknown) — app/device/late_upload.py.
+    "received_at": SensorDeviceReading.received_at,
+    "upload": upload_status_sql(SensorDeviceReading.timestamp, SensorDeviceReading.received_at),
 }
 
 MOSQUITO_EVENT_COLUMNS = {
@@ -74,6 +80,8 @@ MOSQUITO_EVENT_COLUMNS = {
     "p_mosq": MosquitoIndividualReading.p_mosq,  # model confidence 0-1, raw
     "excluded": case((MosquitoEvent.excluded_at.isnot(None), True)),
     "exclusion_reason": MosquitoEvent.exclusion_reason,
+    "received_at": MosquitoEvent.received_at,  # as for sensor readings
+    "upload": upload_status_sql(MosquitoEvent.timestamp, MosquitoEvent.received_at),
 }
 
 DEVICE_COLUMNS = {
