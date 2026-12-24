@@ -1244,6 +1244,30 @@ still accepted; late rows are now flagged. Thresholds live in one place,
 
 ---
 
+## 26. Map density layer: `GET /dashboard/density`
+
+New read endpoint behind the Map page's "Mosquito density" toggle.
+
+- `GET /dashboard/density?days=30` (`days` 1–366, default 30; the map offers
+  7 / 30 / 90). Window = the last `days` days up to now, half-open
+  `[now - days, now)`, naive UTC.
+- Returns `{days, window_start, window_end, devices: [{device_id, count, events}]}`.
+  `count` = sum of `MosquitoEvent.count`, `events` = number of events, both
+  over `ANALYSIS_MOSQUITO_EVENT` rows (test-mode and admin-excluded rows never
+  count; CSV-imported rows do).
+- Only traps that were **measuring** in the window are listed: >= 1 included
+  detection, or >= 1 included sensor reading whose detector link was not
+  reported down (`esp1_link_alive` true or NULL). A heartbeat with the
+  detector unplugged is no data, not a measured 0 (stricter than the
+  `/reports/surveillance` `devices_reporting` rule, which counts any reading).
+  A trap that was measuring but detected nothing is `count: 0`; a trap with no
+  data is absent, never 0.
+- Scope: `visible_cluster_ids`, the same as `GET /devices` (own cluster +
+  public; super admin all). Open to guests, who see public clusters only.
+- Tests: `tests/test_map_density.py`.
+
+---
+
 ## Files changed (summary)
 
 | Area | Files |
@@ -1261,3 +1285,4 @@ still accepted; late rows are now flagged. Thresholds live in one place,
 | System performance | `app/monitoring/system_performance.py`, `app/monitoring/{model_performance,device_health}.py`, `tests/test_system_performance.py`, `tests/test_model_performance.py`; FE: `app/(dashboard)/model-performance/page.tsx`, `queries/monitoring/monitoringQueries.ts` |
 | Dashboard charts | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `app/service/dashboard_service.py` |
 | Late uploads | `app/device/late_upload.py`, `app/device/schema.py`, `app/api_access/queries.py`, `app/device/imports.py`, `docs/public_api.md`, `tests/test_late_uploads.py`; FE: `components/tables/LateBadge.tsx`, `components/tables/{SensorDataTable,HistoricalDataTable}.tsx`, `app/(dashboard)/map/sensor/[id]/page.tsx`, `types/api.ts`, `queries/mosquito_data/mosquitoDeviceQueries.tsx`, `hooks/imports.ts` |
+| Map density layer | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `tests/test_map_density.py`; FE: `components/map/DensityLayer.tsx`, `components/map/MapClient.tsx`, `app/(dashboard)/map/page.tsx`, `hooks/dashboard.ts`, `queries/dashboard/dashboardQueries.ts` |

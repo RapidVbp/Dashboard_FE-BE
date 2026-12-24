@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { getDashboardData, type DashboardGroupBy } from "@/queries/dashboard/dashboardQueries"
+import { getDashboardData, getDensity, type DashboardGroupBy } from "@/queries/dashboard/dashboardQueries"
 
 // Live surveillance data — polled so the landing-page stats reflect new
 // readings/detections without the user having to navigate away and back
@@ -109,5 +109,17 @@ export const useDashboardRange = (startDate?: string, endDate?: string) => {
 		queryKey: ["dashboard", "range", startDate, endDate],
 		queryFn: () => getDashboardData({ start_date: startDate, end_date: endDate }),
 		enabled: Boolean(startDate && endDate),
+	})
+}
+
+// Map density layer; `enabled` so nothing is fetched while the layer is off.
+export const useDensity = (days: number, enabled: boolean) => {
+	return useQuery({
+		queryKey: ["dashboard", "density", days],
+		queryFn: () => getDensity(days),
+		enabled,
+		// A 7-90 day total barely moves in 30 s; poll gently (the query scans the window).
+		refetchInterval: 5 * 60_000,
+		refetchOnWindowFocus: true,
 	})
 }

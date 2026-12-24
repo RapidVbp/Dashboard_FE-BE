@@ -167,3 +167,17 @@ export async function getDashboardData(filters?: GetDashboardFilters): Promise<D
   const query = params.toString();
   return apiFetch(`/dashboard${query ? `?${query}` : ""}`, { method: "GET" });
 }
+
+// Map density layer. Only traps that sent >= 1 included reading or detection
+// in the window are listed; a trap absent from `devices` sent nothing (no data,
+// not 0).
+export type DensityResponse = {
+  days: number;
+  window_start: string;
+  window_end: string;
+  devices: { device_id: number; count: number; events: number }[];
+};
+
+export async function getDensity(days: number): Promise<DensityResponse> {
+  return apiFetch(`/dashboard/density?days=${days}`, { method: "GET" });
+}

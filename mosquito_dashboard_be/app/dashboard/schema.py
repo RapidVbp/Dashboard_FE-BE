@@ -235,3 +235,20 @@ class DashboardResponse(BaseModel):
     region: Optional[str] = Field(None, description="Region filter applied")
     cluster_id: Optional[List[int]] = Field(None, description="Cluster filter applied")
     device_id: Optional[int] = Field(None, description="Device filter applied")
+
+
+class DensityDevice(BaseModel):
+    """One trap on the map density layer."""
+    device_id: int
+    count: int = Field(..., description="Sum of mosquito counts in the window (0 = reported, none detected)")
+    events: int = Field(..., description="Detection events in the window")
+
+
+class DensityResponse(BaseModel):
+    """Per-trap mosquito counts for the map density layer. Only traps that
+    sent >= 1 included sensor reading or detection in [window_start,
+    window_end) are listed; a trap that sent nothing is absent, never 0."""
+    days: int
+    window_start: datetime
+    window_end: datetime
+    devices: List[DensityDevice]

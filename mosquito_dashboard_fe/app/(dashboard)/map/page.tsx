@@ -365,6 +365,7 @@ export default function MapPage() {
           onMarkerClick={handleMarkerClick}
           flyToLocation={searchedLocation}
           fitToDevices
+          densityControl
         />
       </div>
 
