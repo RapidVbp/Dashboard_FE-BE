@@ -10,6 +10,7 @@ from app.authentication.routes import router as authentication_router
 from app.mosquito.routes import router as mosquito_router
 from app.device.routes import router as device_router
 from app.dashboard.routes import router as dashboard_router
+from app.dashboard.sites import router as sites_router
 from app.notification.routes import router as notification_router
 from app.notification.push_routes import router as push_router
 from app.api_access.routes import router as api_keys_router
@@ -119,6 +120,7 @@ app.include_router(authentication_router, tags=["authentication"], prefix="/auth
 app.include_router(device_router, tags=["devices"], prefix="/devices")
 app.include_router(mosquito_router, tags=["mosquito"], prefix="/mosquito")
 app.include_router(dashboard_router, tags=["dashboard"], prefix="/dashboard")
+app.include_router(sites_router, tags=["dashboard"], prefix="/dashboard")
 app.include_router(notification_router, tags=["notifications"], prefix="/notifications")
 app.include_router(push_router, tags=["push"], prefix="/push")
 app.include_router(api_keys_router, tags=["api-keys"], prefix="/api-keys")

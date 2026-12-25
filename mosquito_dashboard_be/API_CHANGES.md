@@ -1268,6 +1268,52 @@ New read endpoint behind the Map page's "Mosquito density" toggle.
 
 ---
 
+## 27. Site comparison: `GET /dashboard/sites`
+
+New read endpoint behind the "Compare sites" page. A site is a device's
+`community`, grouped ignoring case and repeated spaces ("Tema", "tema" and
+" TEMA " are one site) and labelled with the group's most common spelling
+(ties: alphabetical). Devices with no community are one "Community not set"
+group, never merged into another site.
+
+- Period (naive UTC, half-open): `days=N` (1–366, default 30) = the N UTC days
+  ending today, today up to now; or `start` + `end` dates, both inclusive
+  (`end` not in the future, at most 366 days, else 422). `period_complete` is false while the period
+  includes today.
+- `community` (repeatable, at most 8; an empty value selects "Community not
+  set"). Values go through the same grouping, so `community=tema` selects
+  "Tema", and spellings of one site count once toward the 8. Omitted: every site when there are 6 or fewer, else the 5 real sites
+  with the most traps. Names outside the caller's scope are dropped.
+- Returns `{start, end, period_complete, days_in_period, communities, sites, rule}`.
+  `communities` lists every visible site with its trap count (most traps
+  first, "Community not set" last) for the picker; `sites` holds the selected
+  ones: `traps`, `traps_reporting`, `trap_days`, `days_with_data`,
+  `mosquitoes`, `per_trap_day`, `genus` / `sex` (`[{name, count, pct}]`),
+  `mean_temperature`, `mean_humidity`.
+- Counting: a trap is **measuring** on a UTC day when it sent >= 1 included
+  detection or >= 1 included reading with `esp1_link_alive` true or NULL (the
+  density layer's rule, now in `app/dashboard/reporting.py`). `trap_days` =
+  distinct (trap, day) pairs; `per_trap_day` = `mosquitoes / trap_days`, to 6
+  decimal places (a non-zero rate never rounds to 0; the page shows 3
+  significant figures).
+  `mosquitoes` = sum of `MosquitoEvent.count` over `ANALYSIS_MOSQUITO_EVENT`.
+  Genus and sex are lower/trimmed; blank, unknown or no classification row is
+  "Not identified", so each mix adds up to `mosquitoes`. Temperature and
+  humidity are means over all included readings (external, else internal, as
+  `/reports`), whatever the detector link.
+- No data vs 0: with `traps_reporting = 0`, `mosquitoes`, `per_trap_day`,
+  `genus` and `sex` are null. A reporting site that caught nothing has
+  `mosquitoes: 0`. Means are null when no reading carried a value.
+- Traps: data from every scoped device counts (as `/reports`). A device
+  registered after the period counts in `traps` (and its site in
+  `communities`) only if it has measuring data in the period, e.g. CSV-imported
+  history, so `traps_reporting <= traps` always.
+- Scope: `visible_cluster_ids`, the same as `GET /devices` and
+  `GET /dashboard/density`. Open to guests, who see public clusters only.
+- Tests: `tests/test_site_comparison.py`.
+
+---
+
 ## Files changed (summary)
 
 | Area | Files |
@@ -1286,3 +1332,4 @@ New read endpoint behind the Map page's "Mosquito density" toggle.
 | Dashboard charts | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `app/service/dashboard_service.py` |
 | Late uploads | `app/device/late_upload.py`, `app/device/schema.py`, `app/api_access/queries.py`, `app/device/imports.py`, `docs/public_api.md`, `tests/test_late_uploads.py`; FE: `components/tables/LateBadge.tsx`, `components/tables/{SensorDataTable,HistoricalDataTable}.tsx`, `app/(dashboard)/map/sensor/[id]/page.tsx`, `types/api.ts`, `queries/mosquito_data/mosquitoDeviceQueries.tsx`, `hooks/imports.ts` |
 | Map density layer | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `tests/test_map_density.py`; FE: `components/map/DensityLayer.tsx`, `components/map/MapClient.tsx`, `app/(dashboard)/map/page.tsx`, `hooks/dashboard.ts`, `queries/dashboard/dashboardQueries.ts` |
+| Site comparison | `app/dashboard/sites.py`, `app/dashboard/reporting.py`, `app/core/main.py`, `tests/test_site_comparison.py`; FE: `app/(dashboard)/site-comparison/page.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx` (comment), `lib/csv.ts` (optional no-timestamp filename), `components/Charts/HourlyActivityChart.tsx` (exports genus colours), `hooks/sites.ts`, `queries/dashboard/sitesQueries.ts` |

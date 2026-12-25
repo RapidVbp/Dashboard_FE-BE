@@ -45,7 +45,9 @@ export function timestampedFilename(filename: string, ext: string): string {
 export function downloadCsv<T>(
   filename: string,
   columns: CsvColumn<T>[],
-  rows: T[]
+  rows: T[],
+  // false: use the filename as given (it already carries its own dates).
+  stamp = true
 ): void {
   if (typeof window === "undefined") return;
 
@@ -56,7 +58,7 @@ export function downloadCsv<T>(
 
   const link = document.createElement("a");
   link.href = url;
-  link.download = timestampedFilename(filename, "csv");
+  link.download = stamp ? timestampedFilename(filename, "csv") : `${filename}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

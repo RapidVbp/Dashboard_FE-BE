@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from typing import List, Optional, Literal
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, or_
+from sqlalchemy import func
 
 from app.core.database import get_db
 from utils.protected_route import get_current_user_or_guest
@@ -14,6 +14,7 @@ from app.dashboard.schema import DashboardResponse, DensityDevice, DensityRespon
 from app.device.models import ANALYSIS_MOSQUITO_EVENT, ANALYSIS_SENSOR_READING, Device, MosquitoEvent, SensorDeviceReading
 from app.authentication.schema import UserResponse
 from app.core.security.permissions import visible_cluster_ids
+from app.dashboard.reporting import DETECTOR_NOT_DOWN
 
 
 security = HTTPBearer()
@@ -183,7 +184,7 @@ def get_density(
         readings = session.query(SensorDeviceReading.device_id).filter(
             SensorDeviceReading.device_id.in_(ids), SensorDeviceReading.timestamp >= start,
             SensorDeviceReading.timestamp < stop, ANALYSIS_SENSOR_READING,
-            or_(SensorDeviceReading.esp1_link_alive.is_(None), SensorDeviceReading.esp1_link_alive.is_(True)),
+            DETECTOR_NOT_DOWN,
         ).distinct()
         reporting = {i for (i,) in events.union(readings).all()}
     totals = dict.fromkeys(reporting, (0, 0))

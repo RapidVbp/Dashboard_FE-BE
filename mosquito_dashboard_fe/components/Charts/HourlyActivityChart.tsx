@@ -20,13 +20,13 @@ export type HourlyGroupBy = "day" | "month" | "year";
 // matter which genera are present. Palette validated for CVD separation and
 // contrast on white (dataviz six-checks). Grey is reserved for unknown-ish
 // buckets — deliberately recessive, it is absence of identity, not a series.
-const GENUS_COLORS: Record<string, string> = {
+export const GENUS_COLORS: Record<string, string> = {
   anopheles: "#1565C0",
   aedes: "#C96A1B",
   culex: "#1F9D82",
   mixed: "#7E6BB5",
 };
-const FALLBACK_COLOR = "#9CA3AF"; // unsure / unknown / anything unexpected
+export const FALLBACK_COLOR = "#9CA3AF"; // unsure / unknown / anything unexpected
 
 const genusColor = (genus: string) => GENUS_COLORS[genus.toLowerCase()] ?? FALLBACK_COLOR;
 const genusLabel = (genus: string) =>

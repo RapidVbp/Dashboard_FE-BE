@@ -8,7 +8,7 @@ import profile from '../../public/images/profile.png'
 import {
   Activity, House, Map, ChartNoAxesCombined, Satellite,
   UserRoundPlus, ShieldUser, ChevronDown, ChevronRight,
-  EllipsisVertical, FileBarChart, Gauge, KeyRound, LogIn, LogOut, Settings, User, X
+  Columns3, EllipsisVertical, FileBarChart, Gauge, KeyRound, LogIn, LogOut, Settings, User, X
 } from 'lucide-react'
 import Link from 'next/link'
 import { useCurrentUser } from '@/hooks/authentication'
@@ -78,6 +78,12 @@ const navItems: NavItem[] = [
     label: 'Reports',
     icon: <FileBarChart size={19} />,
     href: '/reports',
+  },
+  {
+    // Communities side by side (GET /dashboard/sites). Signed-in users.
+    label: 'Compare sites',
+    icon: <Columns3 size={19} />,
+    href: '/site-comparison',
   },
   {
     label: 'Administration',
