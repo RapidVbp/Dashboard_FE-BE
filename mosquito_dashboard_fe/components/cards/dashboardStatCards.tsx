@@ -35,7 +35,7 @@ export function buildStatCards(
     {
       title: 'Reporting Devices',
       value: isLoading ? <Skeleton width={60} height={24} /> : String(totals?.active_devices ?? 0),
-      valueSuffix: isLoading ? undefined : `/${totals?.total_devices ?? 0}`,
+      valueSuffix: isLoading ? undefined : `/ ${totals?.total_devices ?? 0}`,
       // Devices that sent LIVE (non-test) data in the window. Not the same as
       // Online (any message, test included) or traps switched ON.
       description: 'devices with live data vs total',

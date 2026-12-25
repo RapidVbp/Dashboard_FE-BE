@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { CalendarDays } from 'lucide-react'
-import Card from '@/components/cards/Card'
+import StatStrip from '@/components/cards/StatStrip'
 import { UnregisteredBanner } from '@/components/devices/UnregisteredSightings'
 import MosquitoMonitoringChart from '@/components/Charts/MosquitoMonitoringChart'
 import MosquitoBreakdown from '@/components/tables/MosquitoBreakdownTable'
@@ -305,42 +305,30 @@ function Dashboard() {
           </div>
         </div>
 
-        <div className='flex flex-col lg:flex-row gap-4 lg:items-stretch'>
-        <div className="w-full lg:w-[65%] flex">
+        {/* Summary figures in one card above a full-width chart: 6 across on
+            wide screens, 3 on tablets, 2 on phones (never one tall column). */}
+        <section aria-label="Summary cards" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-base font-bold text-gray-700">Summary Cards</span>
+            <select aria-label="Summary period"
+              value={totalsGroupBy}
+              onChange={(e) => setTotalsGroupBy(e.target.value as DashboardGroupBy)}
+              className="border border-gray rounded-lg px-3 py-2 text-sm text-text-dark focus:ring-0 focus:outline-none bg-white focus:border-primary"
+            >
+              <option value="year">Last Year</option>
+              <option value="month">Last Month</option>
+              <option value="day">Today</option>
+            </select>
+          </div>
+          <StatStrip cards={cards} />
+        </section>
+
         <MosquitoMonitoringChart
           data={monitoringData}
           groupBy={chartGroupBy}
           onGroupByChange={(value) => { setChartGroupBy(value); }}
           isLoading={isChartLoading}
         />
-	      </div>
-	      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2 gap-4 w-full lg:w-[35%]">
-	          <div className="col-span-full flex items-center justify-between gap-2">
-	            <span className="text-base font-bold text-gray-700">Summary Cards</span>
-	            <select aria-label="Summary period"
-	              value={totalsGroupBy}
-	              onChange={(e) => setTotalsGroupBy(e.target.value as DashboardGroupBy)}
-	              className="border border-gray rounded-lg px-3 py-2 text-sm text-text-dark focus:ring-0 focus:outline-none bg-white focus:border-primary"
-	            >
-	              <option value="year">Last Year</option>
-	              <option value="month">Last Month</option>
-	              <option value="day">Today</option>
-	            </select>
-	          </div>
-	          {cards.map((card) => (
-	            <Card
-	              key={card.title}
-	              title={card.title}
-	              value={card.value}
-              valueSuffix={card.valueSuffix}
-              valueClassName={card.valueClassName}
-              description={card.description}
-              icon={card.icon}
-              bgColor={card.bgColor}
-            />
-          ))}
-      </div>
-        </div>
 
         <div className='flex flex-col lg:flex-row gap-4 mt-2'>
 

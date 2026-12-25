@@ -89,7 +89,7 @@ export default function MosquitoMonitoringChart({
         )}
       </div>
 
-      {/* Chart — grows to fill the card so it matches the summary cards' height.
+      {/* Chart — grows to fill the card when its container sets a height.
           The plot is absolutely positioned rather than a normal-flow child: this
           box gets its 380px from min-height, which leaves `height: auto`, and a
           percentage height (ResponsiveContainer's height="100%") resolves to 0
