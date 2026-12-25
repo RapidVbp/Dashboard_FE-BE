@@ -76,6 +76,18 @@ export async function setNotificationHandled(id: number, handled: boolean): Prom
     }
 }
 
+export async function setNotificationAcknowledged(id: number, acknowledged: boolean): Promise<Notification> {
+    try {
+        const res = await apiFetch(`/notifications/${id}/${acknowledged ? "acknowledged" : "unacknowledged"}`, {
+            method: "PATCH",
+        });
+        return res;
+    } catch (err) {
+        console.error(err);
+        throw err;
+    }
+}
+
 export async function unarchiveNotification(id: number): Promise<Notification> {
     try {
         const res = await apiFetch(`/notifications/${id}/unarchive`, {
