@@ -1314,6 +1314,56 @@ group, never merged into another site.
 
 ---
 
+## 28. Feedback button and "You said, we did": `/feedback`
+
+Every signed-in member can send feedback from any dashboard page (the
+"Send feedback" button in the sidebar and on the Feedback page). Admins
+triage it; items marked "changed" carry a public note listed for every member.
+
+| Method + path | Who | Notes |
+|---|---|---|
+| `POST /feedback` | USER, ADMIN, SUPER_ADMIN (guests/no token: 401/403) | body `{type, message, page?}`; 201 → the caller's view. Rate limit 5/min per user (429) |
+| `GET /feedback/mine` | members | the caller's own submissions, newest first (bare array) |
+| `GET /feedback/changelog?page=&page_size=` | members | `Page` of `{type, change_note, change_version, changed_at}` for status `CHANGED` only, newest `changed_at` first. Never the sender, the raw message or the row id |
+| `GET /feedback?page=&page_size=&status=&type=` | ADMIN (own cluster), SUPER_ADMIN (all) | `Page` of the full row plus `sender_user_id`, `sender_name`, `sender_email` (null once the account is deleted), `cluster_id` |
+| `PATCH /feedback/{id}` | same scope; outside it (or missing) 404 | body `{status, change_note?, change_version?}` |
+
+- `type`: `PROBLEM` `SUGGESTION` `QUESTION` `OTHER`. `message` 5–2000
+  characters after trimming; `page` optional, blank = none, else a dashboard
+  path: starts with `/`, only `A-Z a-z 0-9 / _ - . [ ] ? = &`, at most 300.
+  422 otherwise.
+- `status`: `NEW` (initial only) → `ACKNOWLEDGED` / `CHANGED` / `WONT_CHANGE`
+  / `DUPLICATE`. An admin may set any of the four from any status (so a
+  mistake can be undone). `CHANGED` needs `change_note` (5–500, public: shown
+  to every member) and takes an optional `change_version` (at most 50);
+  `changed_at` is stamped then. Re-sending `CHANGED` with an edited note or
+  version updates them but keeps `changed_at` (the entry keeps its place).
+  Moving an item off `CHANGED` clears `change_note`, `change_version` and
+  `changed_at`, and drops it from the change log. Setting the status it
+  already has with nothing edited is a no-op (200, no audit row).
+- Scope: `cluster_id` is the sender's cluster when they sent it. A cluster
+  admin sees and updates only their cluster's feedback; feedback from a
+  cluster-less sender is super-admin only.
+- Deleting a user keeps their feedback and its change-log entry:
+  `sender_user_id` (and `status_updated_by_user_id`) are `ON DELETE SET NULL`.
+- Audit: every status change writes `FEEDBACK_STATUS_CHANGED`
+  (`target_type: feedback`, `detail: {before, after}`); an edited note on an
+  item already `CHANGED` writes `{before: CHANGED, after: CHANGED, note_changed: true}`.
+- Notifications: in-app, plus web push when the recipient has push on. Never
+  email (these types are not CRITICAL and not in `EMAIL_AUTO_TYPES`).
+  `FEEDBACK_SUBMITTED` goes to every super admin and the sender's cluster
+  admins, never to the sender; it names the type and sender only — no
+  message, no page. Admins can mute it with the `admin_alerts` preference.
+  `FEEDBACK_UPDATED` goes to the sender when the status becomes `CHANGED`
+  (with the public note) or `WONT_CHANGE`, not on later note edits; it is not
+  preference-gated, like the other replies to a user's own request
+  (`USER_APPROVED`, `ROLE_CHANGED`).
+- Migration `d5e6f7a8b9c0` (after `c4d5e6f7a8b9`): `feedback` table, and the
+  two notification types on Postgres.
+- Tests: `tests/test_feedback.py`.
+
+---
+
 ## Files changed (summary)
 
 | Area | Files |
@@ -1333,3 +1383,4 @@ group, never merged into another site.
 | Late uploads | `app/device/late_upload.py`, `app/device/schema.py`, `app/api_access/queries.py`, `app/device/imports.py`, `docs/public_api.md`, `tests/test_late_uploads.py`; FE: `components/tables/LateBadge.tsx`, `components/tables/{SensorDataTable,HistoricalDataTable}.tsx`, `app/(dashboard)/map/sensor/[id]/page.tsx`, `types/api.ts`, `queries/mosquito_data/mosquitoDeviceQueries.tsx`, `hooks/imports.ts` |
 | Map density layer | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `tests/test_map_density.py`; FE: `components/map/DensityLayer.tsx`, `components/map/MapClient.tsx`, `app/(dashboard)/map/page.tsx`, `hooks/dashboard.ts`, `queries/dashboard/dashboardQueries.ts` |
 | Site comparison | `app/dashboard/sites.py`, `app/dashboard/reporting.py`, `app/core/main.py`, `tests/test_site_comparison.py`; FE: `app/(dashboard)/site-comparison/page.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx` (comment), `lib/csv.ts` (optional no-timestamp filename), `components/Charts/HourlyActivityChart.tsx` (exports genus colours), `hooks/sites.ts`, `queries/dashboard/sitesQueries.ts` |
+| Feedback | `app/feedback/{models,routes}.py`, `app/notification/{enums,events}.py`, `app/audit/models.py`, `app/core/main.py`, `alembic/versions/d5e6f7a8b9c0_add_feedback.py`, `tests/test_feedback.py`; FE: `app/(dashboard)/feedback/page.tsx`, `app/(dashboard)/feedback/manage/page.tsx`, `components/feedback/{FeedbackButton,StatusBadge}.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx`, `hooks/feedback.ts`, `queries/feedback/feedbackQueries.ts`, `actions/feedbackMutation.ts` |

@@ -23,6 +23,7 @@ from app.trap_counts.routes import router as trap_counts_router
 from app.device.imports import router as imports_router
 from app.monitoring.model_performance import router as model_performance_router
 from app.reports.routes import router as reports_router
+from app.feedback.routes import router as feedback_router
 from utils.protected_route import get_current_user
 from app.authentication.schema import UserResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -134,6 +135,7 @@ app.include_router(trap_counts_router, tags=["trap-counts"], prefix="/trap-count
 app.include_router(imports_router, tags=["imports"], prefix="/imports")
 app.include_router(model_performance_router, tags=["model-performance"])
 app.include_router(reports_router, tags=["reports"], prefix="/reports")
+app.include_router(feedback_router, tags=["feedback"], prefix="/feedback")
 
 
 # ---------------------------

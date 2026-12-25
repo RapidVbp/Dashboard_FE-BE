@@ -47,6 +47,8 @@ are tolerated and ignored):
     DAILY_SUMMARY                user, stats?, body?
     WEEKLY_SUMMARY               user, stats?, body?
     TEST                         user
+    FEEDBACK_SUBMITTED           feedback, sender?
+    FEEDBACK_UPDATED             feedback   (status became CHANGED / WONT_CHANGE)
 
 `device`/`user`/`cluster` are ORM objects (Device / User / DeviceCluster).
 """
@@ -58,6 +60,8 @@ from enum import StrEnum
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.authentication.enums import UserRole
+from app.authentication.models import User
 from app.device.models import MosquitoEvent, ANALYSIS_MOSQUITO_EVENT, DEVICE_SENT_MOSQUITO_EVENT
 from app.notification.alert_settings import get_thresholds
 from app.notification.enums import (
@@ -139,6 +143,8 @@ class NotificationEvent(StrEnum):
     DAILY_SUMMARY = "DAILY_SUMMARY"
     WEEKLY_SUMMARY = "WEEKLY_SUMMARY"
     TEST = "TEST"
+    FEEDBACK_SUBMITTED = "FEEDBACK_SUBMITTED"
+    FEEDBACK_UPDATED = "FEEDBACK_UPDATED"
 
 
 def emit(session: Session, event: "NotificationEvent | str", **ctx) -> None:
@@ -744,6 +750,57 @@ def _test(service, *, user, **_):
     service.send_test(user.id)
 
 
+_FEEDBACK_LABELS = {"PROBLEM": "problem report", "SUGGESTION": "suggestion",
+                    "QUESTION": "question", "OTHER": "feedback"}
+
+
+def _feedback_submitted(service, *, feedback, sender=None, **_):
+    # Whoever may triage it: every super admin + the admins of the sender's
+    # cluster (same scope as GET /feedback).
+    recipients = service._super_admin_ids()
+    if feedback.cluster_id is not None:
+        rows = (service.session.query(User.id)
+                .filter(User.role == UserRole.ADMIN, User.cluster_id == feedback.cluster_id,
+                        User.is_active.is_(True)).all())
+        recipients.update(user_id for (user_id,) in rows)
+    recipients.discard(feedback.sender_user_id)  # an admin's own feedback
+    label = _FEEDBACK_LABELS.get(feedback.type, "feedback")
+    who = sender.full_name if sender is not None else "A user"
+    service.send_bulk(
+        sorted(recipients),
+        title=f"New {label} from {who}",
+        # No message and no page here: both go out over push.
+        body=f"{who} sent a {label}. Open Feedback triage to read it.",
+        notification_type=NotificationType.FEEDBACK_SUBMITTED,
+        severity=NotificationSeverity.INFO,
+        category=NotificationCategory.SYSTEM,
+        payload={"feedback_id": feedback.id},
+        icon="message-square",
+        action_url="/feedback/manage",
+        # No cluster_id: notifications.cluster_id has no ON DELETE, so tagging
+        # these would block deleting the cluster.
+    )
+
+
+def _feedback_updated(service, *, feedback, **_):
+    if feedback.sender_user_id is None:
+        return  # sender's account is gone
+    changed = feedback.status == "CHANGED"
+    service.notify_user(
+        feedback.sender_user_id,
+        title="We changed something from your feedback" if changed
+              else "An update on your feedback",
+        body=(f"What we changed: {feedback.change_note}" if changed
+              else "We looked at your feedback and decided not to change this for now."),
+        notification_type=NotificationType.FEEDBACK_UPDATED,
+        severity=NotificationSeverity.INFO,
+        category=NotificationCategory.SYSTEM,
+        payload={"feedback_id": feedback.id, "status": feedback.status},
+        icon="message-square",
+        action_url="/feedback",
+    )
+
+
 _HANDLERS = {
     NotificationEvent.SPECIES_DETECTED: _species_detected,
     NotificationEvent.ACTIVITY_SURGE: _activity_surge,
@@ -775,4 +832,6 @@ _HANDLERS = {
     NotificationEvent.DAILY_SUMMARY: _daily_summary,
     NotificationEvent.WEEKLY_SUMMARY: _weekly_summary,
     NotificationEvent.TEST: _test,
+    NotificationEvent.FEEDBACK_SUBMITTED: _feedback_submitted,
+    NotificationEvent.FEEDBACK_UPDATED: _feedback_updated,
 }

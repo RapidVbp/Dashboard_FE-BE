@@ -111,8 +111,8 @@ export async function apiRequest(
     const json = await res.json().catch(() => null)
     // detail is usually a string; some endpoints (e.g. /imports) send {message, ...}.
     const detail = typeof json?.detail === "string" ? json.detail : json?.detail?.message
-    // The raw detail rides along for callers that render structured errors.
-    throw Object.assign(new Error(detail || `API error: ${res.status}`), { detail: json?.detail })
+    // The raw detail (and status) ride along for callers that render structured errors.
+    throw Object.assign(new Error(detail || `API error: ${res.status}`), { detail: json?.detail, status: res.status })
   }
 
   return res

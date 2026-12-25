@@ -49,6 +49,8 @@ class NotificationType(StrEnum):
     DAILY_SUMMARY = "DAILY_SUMMARY"
     WEEKLY_SUMMARY = "WEEKLY_SUMMARY"
     TEST = "TEST"
+    FEEDBACK_SUBMITTED = "FEEDBACK_SUBMITTED"
+    FEEDBACK_UPDATED = "FEEDBACK_UPDATED"
 
 
 # Real-world alerts someone can act on — only these can be marked handled.
