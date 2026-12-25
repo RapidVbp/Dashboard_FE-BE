@@ -1364,6 +1364,45 @@ triage it; items marked "changed" carry a public note listed for every member.
 
 ---
 
+## 29. Page load time: `POST /metrics/page-load`
+
+The "Page load time" system-performance measure (inside `GET /model-performance`)
+is now measured instead of `not_measured`.
+
+| Method + path | Who | Notes |
+|---|---|---|
+| `POST /metrics/page-load` | USER, ADMIN, SUPER_ADMIN (no token / invalid token: 401; guest principal: 403) | body `{path, load_ms}`; 204, no body. Rate limit 10/min per user (429) |
+
+- Sent by the browser once per full page load (opening or refreshing a page),
+  from Navigation Timing: `load_ms` = `loadEventEnd` minus `activationStart`
+  when set (prerendered page), else `startTime`. Moving between pages inside
+  the dashboard is not a page load and sends nothing. The browser also sends
+  nothing for guests, when the page that loaded is not the one shown, or when
+  the dashboard rendered over 10 s after the load (e.g. after signing in).
+- `path` must be a dashboard page: it is matched segment by segment against
+  the route list in `app/monitoring/page_load.py` (`ROUTES`, one per page
+  under `mosquito_dashboard_fe/app/(dashboard)`; update it when a page is
+  added, a test fails otherwise). A segment in an `[id]` position is stored as
+  `[id]` whatever it held (`/devices/42`, `/devices/<uuid>` → `/devices/[id]`),
+  so raw ids are never stored; one trailing `/` is ignored. Unknown pages, a
+  query string (`?`) or fragment (`#`), an empty id, or over 200 characters:
+  422. `load_ms`: integer 1–600000, else 422; nothing is clamped.
+- Stored in a new `page_load` table (`id`, `path`, `load_ms`, `recorded_at`
+  naive UTC). No user id, no IP. No retention job yet.
+- Measure `load_time` (unit `s`, shown to every role that sees the list):
+  `value` = median of all loads with `recorded_at` in the report window (both
+  ends inclusive), in seconds to 2 places. ADMIN and SUPER_ADMIN also get
+  `rows`, one per page route, sorted by route: median seconds, `detail`
+  "N load(s)", plus ", slowest 10% over X s" (90th percentile) once a route
+  has 10 or more loads. USER gets `rows: []`. No loads in the window:
+  `status: no_data`, `value: null`, `rows: []`.
+- The Model performance page now lists the system measures (except the
+  `target_*` entries, which are its Accuracy targets section).
+- Migration `e6f7a8b9c0d1` (after `d5e6f7a8b9c0`): `page_load` table.
+- Tests: `tests/test_page_load.py`.
+
+---
+
 ## Files changed (summary)
 
 | Area | Files |
@@ -1384,3 +1423,4 @@ triage it; items marked "changed" carry a public note listed for every member.
 | Map density layer | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `tests/test_map_density.py`; FE: `components/map/DensityLayer.tsx`, `components/map/MapClient.tsx`, `app/(dashboard)/map/page.tsx`, `hooks/dashboard.ts`, `queries/dashboard/dashboardQueries.ts` |
 | Site comparison | `app/dashboard/sites.py`, `app/dashboard/reporting.py`, `app/core/main.py`, `tests/test_site_comparison.py`; FE: `app/(dashboard)/site-comparison/page.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx` (comment), `lib/csv.ts` (optional no-timestamp filename), `components/Charts/HourlyActivityChart.tsx` (exports genus colours), `hooks/sites.ts`, `queries/dashboard/sitesQueries.ts` |
 | Feedback | `app/feedback/{models,routes}.py`, `app/notification/{enums,events}.py`, `app/audit/models.py`, `app/core/main.py`, `alembic/versions/d5e6f7a8b9c0_add_feedback.py`, `tests/test_feedback.py`; FE: `app/(dashboard)/feedback/page.tsx`, `app/(dashboard)/feedback/manage/page.tsx`, `components/feedback/{FeedbackButton,StatusBadge}.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx`, `hooks/feedback.ts`, `queries/feedback/feedbackQueries.ts`, `actions/feedbackMutation.ts` |
+| Page load time | `app/monitoring/page_load.py`, `app/monitoring/system_performance.py`, `app/core/main.py`, `alembic/env.py`, `alembic/versions/e6f7a8b9c0d1_add_page_load.py`, `tests/test_page_load.py`, `tests/test_system_performance.py`; FE: `components/PageLoadReporter.tsx`, `app/(dashboard)/layout.tsx`, `app/(dashboard)/model-performance/page.tsx` (System performance section), `queries/monitoring/monitoringQueries.ts` |

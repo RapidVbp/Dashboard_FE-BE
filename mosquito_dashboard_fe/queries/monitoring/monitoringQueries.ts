@@ -190,6 +190,17 @@ export type ModelPerformanceReport = {
     by_genus: { genus: string; groups: number; manual: number; ai: number; abs_difference: number }[];
   };
   targets: { name: string; target_pct: number; status: "not_measurable_yet"; reason: string }[];
+  /** System performance list; value null = not known, never 0-filled. */
+  system: {
+    key: string;
+    name: string;
+    value: number | null;
+    unit: string | null;
+    status: "measured" | "not_measured" | "no_data";
+    period: string;
+    how: string;
+    rows: { label: string; value: number | null; detail: string | null }[];
+  }[];
 };
 
 export async function getModelPerformance(days: number): Promise<ModelPerformanceReport> {

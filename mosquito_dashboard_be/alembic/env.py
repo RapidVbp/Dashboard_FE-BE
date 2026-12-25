@@ -13,6 +13,7 @@ from app.core import app_settings as _app_settings  # noqa: F401
 from app.device import models as _device_models  # noqa: F401
 from app.feedback import models as _feedback_models  # noqa: F401
 from app.monitoring import models as _monitoring_models  # noqa: F401
+from app.monitoring import page_load as _page_load_models  # noqa: F401
 from app.notification import alert_settings as _alert_settings  # noqa: F401
 from app.notification import models as _notification_models  # noqa: F401
 from app.trap_counts import models as _trap_count_models  # noqa: F401

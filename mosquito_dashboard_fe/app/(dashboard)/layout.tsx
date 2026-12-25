@@ -8,6 +8,7 @@ import Sidebar from "@/components/layout/Sidebar"
 import Navbar from "@/components/layout/Navbar"
 import InactivityTimeout from "@/components/auth/InactivityTimeout"
 import GuestBanner from "@/components/layout/GuestBanner"
+import PageLoadReporter, { skipPageLoadReport } from "@/components/PageLoadReporter"
 import { useUiStore } from "@/store/uiStore"
 
 interface DashboardLayoutProps {
@@ -56,6 +57,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
   useEffect(() => {
     if (_hasHydrated && !accessToken && !isGuest) {
+      skipPageLoadReport()
       router.replace("/login")
     }
   }, [accessToken, isGuest, _hasHydrated, router])
@@ -67,10 +69,12 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
   useEffect(() => {
     if (guestBlocked) {
+      skipPageLoadReport()
       router.replace("/")
       return
     }
     if (accessToken && !roleLoading && role !== undefined && roleBlocked) {
+      skipPageLoadReport()
       router.replace("/")
     }
   }, [accessToken, roleLoading, role, roleBlocked, guestBlocked, router])
@@ -84,6 +88,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     <div style={{ display: "flex", minHeight: "100vh" }}>
       {/* Guests have no session to expire — the timeout would bounce them to login. */}
       {!isGuest && <InactivityTimeout />}
+      {/* Members only: the endpoint rejects guests. */}
+      {!isGuest && <PageLoadReporter />}
       {/* Hidden when printing (Reports page → Print / Save as PDF). */}
       <a
         href="#main"

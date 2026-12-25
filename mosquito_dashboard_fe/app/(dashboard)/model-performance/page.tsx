@@ -12,6 +12,11 @@ const TARGET_LABELS: Record<string, string> = { detection: 'Detection', sex: 'Se
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`)
 const num = (v: number | null, digits = 2) => (v === null ? '—' : v.toFixed(digits))
+const ROW_LABELS: Record<string, string> = {
+  uptime: 'Device', data_completeness: 'Device', gps_fix: 'Device', accuracy_per_site: 'Site', load_time: 'Page',
+}
+const withUnit = (v: number | null, unit: string | null) =>
+  v === null ? '—' : `${v.toLocaleString()}${!unit ? '' : unit === '%' ? '%' : ` ${unit}`}`
 
 function StatCard({ title, value, note }: { title: string; value: string; note: string }) {
   return (
@@ -278,6 +283,57 @@ export default function ModelPerformancePage() {
                 </div>
               </>
             )}
+          </Section>
+
+          <Section title="System performance">
+            <ul className="space-y-2">
+              {/* target_* entries are the Accuracy targets section above. */}
+              {data.system.filter((m) => !m.key.startsWith('target_')).map((m) => (
+                <li key={m.key} className="border border-gray-200 rounded-lg p-4 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-semibold text-gray-900">{m.name}</h3>
+                    <span className="text-gray-900 whitespace-nowrap">{withUnit(m.value, m.unit)}</span>
+                    <span className="text-gray-500">{m.period}</span>
+                    {m.status !== 'measured' && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                        {m.status === 'no_data' ? 'No data in this period' : 'Not measured'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-gray-500 mt-1">{m.how}</p>
+                  {m.rows.length > 0 && (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-gray-600 min-h-[40px] py-2.5 px-2">
+                        Details<span className="sr-only"> for {m.name}</span>&nbsp;({m.rows.length})
+                      </summary>
+                      <div className="overflow-x-auto border border-gray-200 rounded-lg mt-2">
+                        <table className="min-w-full divide-y divide-gray-100">
+                          <thead className="bg-gray-50">
+                            <tr>
+                              <th scope="col" className={th}>{ROW_LABELS[m.key] ?? 'Item'}</th>
+                              {m.key !== 'gps_fix' && <th scope="col" className={th}>Value</th>}
+                              <th scope="col" className={th}>Detail</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {m.rows.map((r, i) => (
+                              <tr key={`${r.label}-${i}`}>
+                                <td className={td}>{r.label}</td>
+                                {/* GPS rows are 1/0 per device; the detail already says which. */}
+                                {m.key !== 'gps_fix' && (
+                                  <td className={`${td} whitespace-nowrap`}>{withUnit(r.value, m.unit)}</td>
+                                )}
+                                <td className={`${td} text-gray-500`}>{r.detail ?? ''}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
           </Section>
         </>
       )}
