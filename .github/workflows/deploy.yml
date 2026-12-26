@@ -2,7 +2,8 @@ name: Deploy
 
 # Every push to main: run both CI workflows, and only if both pass, SSH to the
 # production VPS and run its deploy script. The SSH key is a forced-command
-# key: whatever this job asks to run, the server only runs the deploy script.
+# key: the server only ever runs `mosquito-deploy deploy <sha>`, with the sha
+# this job sends (the commit CI just passed).
 # One-time server setup and the secrets: mosquito_dashboard_be/README.md,
 # "Automatic deploy".
 on:
@@ -10,11 +11,6 @@ on:
     branches: [main]
   # Redeploy main by hand (Actions tab > Deploy > Run workflow).
   workflow_dispatch:
-
-# Never two deploys at once; a newer push waits for the running one.
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -32,6 +28,12 @@ jobs:
     # Variables). Until then this job shows as skipped, not failed.
     if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
+    # Never two deploys at once; a newer push waits for the running one. Only
+    # this job queues, so CI for a newer push still runs meanwhile. Each run
+    # deploys its own commit (github.sha) and the server refuses to go back.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     # Secrets live on this environment. Adding required reviewers to it in
     # Settings > Environments turns every deploy into a one-click approval.
     environment:
@@ -53,7 +55,7 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            -o ServerAliveInterval=30 "$DEPLOY_USER@$DEPLOY_HOST" deploy
+            -o ServerAliveInterval=30 "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
 
       - name: Check the live site answers
         run: curl -fsS -o /dev/null --retry 5 --retry-delay 5 --retry-all-errors https://mosquitosurveillancedashboard.website/login
