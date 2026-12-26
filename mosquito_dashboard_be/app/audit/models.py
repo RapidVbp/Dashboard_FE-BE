@@ -64,7 +64,6 @@ class AuditAction(StrEnum):
     NOTIFICATION_PREFERENCES_UPDATED = "NOTIFICATION_PREFERENCES_UPDATED"
     PUSH_SUBSCRIBED = "PUSH_SUBSCRIBED"
     PUSH_UNSUBSCRIBED = "PUSH_UNSUBSCRIBED"
-    FEEDBACK_STATUS_CHANGED = "FEEDBACK_STATUS_CHANGED"
     # One row per public-API data pull (app/api_access/public_routes.py): who
     # exported what, which is the point of auditing a surveillance dataset.
     # Higher volume than the rest — see AUDIT_RETENTION_DAYS cleanup.

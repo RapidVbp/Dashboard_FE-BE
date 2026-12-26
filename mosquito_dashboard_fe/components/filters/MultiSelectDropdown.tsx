@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import OptionCheck, { optionRowClass } from "@/components/ui/OptionCheck";
 
 export type MultiSelectOption = {
@@ -82,6 +82,7 @@ export default function MultiSelectDropdown({
           }
         }}
       >
+        <Search size={16} strokeWidth={1.75} className="text-gray-400 shrink-0" aria-hidden="true" />
         <input aria-label={label}
           ref={inputRef}
           type="text"
@@ -92,7 +93,7 @@ export default function MultiSelectDropdown({
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
-          placeholder={placeholder}
+          placeholder={open ? "Search…" : placeholder}
           className={`min-w-0 flex-1 py-2.5 bg-transparent outline-none ${
             selected.length > 0
               ? "placeholder:text-text-dark placeholder:font-medium"

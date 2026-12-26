@@ -1,105 +1,145 @@
 'use client'
-import React, { useState } from 'react'
-import Link from 'next/link'
-import { MessageSquare } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { MessageSquare, Search, X } from 'lucide-react'
 import Skeleton from 'react-loading-skeleton'
 import Pagination from '@/components/Pagination'
-import FeedbackButton from '@/components/feedback/FeedbackButton'
-import StatusBadge from '@/components/feedback/StatusBadge'
-import { useChangeLog, useMyFeedback } from '@/hooks/feedback'
+import { useFeedbackList } from '@/hooks/feedback'
 import { useRole } from '@/hooks/useRole'
-import { formatTimestamp } from '@/lib/date'
-import { TYPE_LABELS } from '@/queries/feedback/feedbackQueries'
+import { formatTimestamp, timeAgo } from '@/lib/date'
+import { FEEDBACK_TYPES, TYPE_LABELS, type FeedbackType } from '@/queries/feedback/feedbackQueries'
 
-// "You said, we did" (every member) + the caller's own submissions.
+// Same toolbar as Users, same table as Audit Log.
+const FIELD = 'h-9 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:border-primary'
+
+// Admins read what members sent (super admin: all; cluster admin: own cluster, server-side).
 export default function FeedbackPage() {
   const [page, setPage] = useState(1)
-  const changeLog = useChangeLog(page)
-  const mine = useMyFeedback()
-  const { canManageUsers } = useRole()
+  const [searchValue, setSearchValue] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [type, setType] = useState<FeedbackType | ''>('')
+  const { isSuperAdmin } = useRole()
+
+  // The search hits the API, so debounce keystrokes (same as the Users page).
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchValue.trim()), 350)
+    return () => clearTimeout(timer)
+  }, [searchValue])
+
+  const filters = useMemo(() => ({ type: type || undefined, search: debouncedSearch || undefined }),
+    [type, debouncedSearch])
+
+  // Back to page 1 whenever the filters change (render-phase reset).
+  const [prevFilters, setPrevFilters] = useState(filters)
+  if (filters !== prevFilters) {
+    setPrevFilters(filters)
+    setPage(1)
+  }
+
+  const { data, isLoading, isFetching, error } = useFeedbackList(page, filters)
+
+  const chips: { key: string; label: string; clear: () => void }[] = []
+  if (searchValue.trim()) chips.push({ key: 'search', label: `Search: ${searchValue.trim()}`, clear: () => setSearchValue('') })
+  if (type) chips.push({ key: 'type', label: `Type: ${TYPE_LABELS[type]}`, clear: () => setType('') })
 
   return (
-    <div className="w-full flex flex-col gap-4 font-raleway">
-      <div className="bg-white rounded-lg py-6 px-4 sm:py-8 sm:px-8 flex flex-col sm:flex-row sm:items-start gap-4 sm:justify-between">
-        <div className="min-w-0">
-          <h1 id="page-title" className="text-xl font-semibold text-gray-900 flex items-center gap-2">
-            <MessageSquare size={20} aria-hidden="true" /> Feedback
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            What we changed because of your feedback, and what happened to the feedback you sent.
-          </p>
-          {canManageUsers && (
-            <Link href="/feedback/manage" className="inline-flex items-center min-h-10 text-sm font-medium text-primary hover:underline">
-              Triage feedback
-            </Link>
-          )}
-        </div>
-        <FeedbackButton className="shrink-0 flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary/90 px-4 py-2 text-sm font-semibold text-white" />
+    <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8 gap-4">
+      <div>
+        <h1 id="page-title" className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+          <MessageSquare size={20} /> Feedback
+        </h1>
+        <p className="text-sm text-gray-500 mt-1">
+          What members told us about the dashboard{isSuperAdmin ? '' : ' (your cluster only)'}, newest first.
+        </p>
       </div>
 
-      <section aria-labelledby="changelog-title" className="bg-white rounded-lg py-6 px-4 sm:px-8 flex flex-col gap-3">
-        <div>
-          <h2 id="changelog-title" className="text-base font-semibold text-gray-900">You said, we did</h2>
-          <p className="text-sm text-gray-500 mt-1">Changes made from members&apos; feedback, newest first. Who sent it is not shown.</p>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative flex items-center w-full sm:w-[420px]">
+            <span className="sr-only">Search feedback</span>
+            <Search size={16} strokeWidth={1.75} className="absolute left-3 text-gray-400" aria-hidden="true" />
+            <input type="search" value={searchValue} onChange={(e) => setSearchValue(e.target.value)}
+              placeholder="Search by name, email or message…"
+              className={`${FIELD} w-full pl-9 pr-3 placeholder:text-gray-400`} />
+          </label>
+          <div className="flex items-center gap-2 sm:ml-auto">
+            <select value={type} onChange={(e) => setType(e.target.value as FeedbackType | '')}
+              aria-label="Filter by type" className={`${FIELD} px-3`}>
+              <option value="">All types</option>
+              {FEEDBACK_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
+            </select>
+          </div>
         </div>
-        {changeLog.isLoading ? (
-          <Skeleton count={4} height={48} className="mb-1" />
-        ) : changeLog.isError ? (
-          <p role="alert" className="text-sm text-red-600">The change log could not be loaded.</p>
-        ) : (changeLog.data?.items.length ?? 0) === 0 ? (
-          <p className="text-sm text-gray-500 py-6 text-center">No changes from feedback yet.</p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {changeLog.data!.items.map((entry, i) => (
-              <li key={`${entry.changed_at}-${i}`} className="py-3 flex flex-col gap-1">
-                <p className="text-sm text-gray-800 break-words">{entry.change_note}</p>
-                <p className="text-xs text-gray-500">
-                  {formatTimestamp(entry.changed_at)} · {TYPE_LABELS[entry.type]}
-                  {entry.change_version && <> · {entry.change_version}</>}
-                </p>
-              </li>
+        {chips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {chips.map((chip) => (
+              <span key={chip.key} className="flex items-center gap-1.5 bg-primary/5 text-primary text-xs font-medium rounded-full pl-2.5 pr-1.5 py-1">
+                {chip.label}
+                <button type="button" onClick={chip.clear} aria-label={`Clear ${chip.key} filter`} className="p-0.5 rounded-full hover:bg-primary/10">
+                  <X size={12} />
+                </button>
+              </span>
             ))}
-          </ul>
+            <button type="button" onClick={() => { setSearchValue(''); setType('') }}
+              className="text-xs font-medium text-primary hover:underline px-1">Clear all</button>
+            <span className="text-xs text-gray-400 ml-auto">{data ? `${data.total.toLocaleString()} messages` : ''}</span>
+          </div>
         )}
-        <Pagination
-          page={page}
-          totalPages={changeLog.data?.total_pages ?? 1}
-          total={changeLog.data?.total ?? 0}
-          pageSize={20}
-          onPageChange={setPage}
-          isLoading={changeLog.isFetching}
-        />
-      </section>
+      </div>
 
-      <section aria-labelledby="mine-title" className="bg-white rounded-lg py-6 px-4 sm:px-8 flex flex-col gap-3">
-        <h2 id="mine-title" className="text-base font-semibold text-gray-900">Your feedback</h2>
-        {mine.isLoading ? (
-          <Skeleton count={3} height={48} className="mb-1" />
-        ) : mine.isError ? (
-          <p role="alert" className="text-sm text-red-600">Your feedback could not be loaded.</p>
-        ) : (mine.data?.length ?? 0) === 0 ? (
-          <p className="text-sm text-gray-500 py-6 text-center">You have not sent any feedback yet.</p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {mine.data!.map((item) => (
-              <li key={item.id} className="py-3 flex flex-col gap-1.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-                  <StatusBadge status={item.status} />
-                  <span>{TYPE_LABELS[item.type]}</span>
-                  <span>· {formatTimestamp(item.created_at)}</span>
-                  {item.page && <span className="break-all">· {item.page}</span>}
-                </div>
-                <p className="text-sm text-gray-800 whitespace-pre-wrap break-words">{item.message}</p>
-                {item.status === 'CHANGED' && item.change_note && (
-                  <p className="text-sm text-green-800 bg-green-50 rounded px-3 py-2 break-words">
-                    What we changed: {item.change_note}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {isLoading ? (
+        <Skeleton count={8} height={40} className="mb-1" />
+      ) : error ? (
+        <p className="text-sm text-red-600 py-8 text-center">Couldn’t load feedback: {error.message}</p>
+      ) : (data?.items.length ?? 0) === 0 ? (
+        <p className="text-sm text-gray-400 py-8 text-center">
+          {chips.length ? 'No feedback matches.' : 'No feedback has been sent yet.'}
+        </p>
+      ) : (
+        <div className={`overflow-x-auto rounded-2xl border border-secondary/15 transition-opacity ${isFetching ? 'opacity-60' : ''}`}>
+          <table className="w-full text-sm">
+            <thead className="bg-[#DAE3F8]/30 text-left text-xs text-gray-500 uppercase">
+              <tr>
+                <th className="px-4 py-3">When</th>
+                <th className="px-4 py-3">From</th>
+                <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3">Message</th>
+                <th className="px-4 py-3">Page</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {data!.items.map((item) => (
+                <tr key={item.id} className="align-top hover:bg-gray-50/80">
+                  <td className="px-4 py-2.5 whitespace-nowrap text-gray-500" title={formatTimestamp(item.created_at)}>
+                    {timeAgo(item.created_at)}
+                  </td>
+                  <td className="px-4 py-2.5 text-gray-700 max-w-[240px]">
+                    {item.sender_name
+                      ? <>
+                          <span className="block truncate">{item.sender_name}</span>
+                          <span className="block truncate text-xs text-gray-500" title={item.sender_email ?? undefined}>{item.sender_email}</span>
+                        </>
+                      : <span className="text-gray-400">Deleted user</span>}
+                  </td>
+                  <td className="px-4 py-2.5 whitespace-nowrap text-gray-700">{TYPE_LABELS[item.type]}</td>
+                  <td className="px-4 py-2.5 text-gray-700 min-w-64 whitespace-pre-wrap wrap-break-word">{item.message}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap text-gray-500 font-mono text-xs">
+                    {item.page ?? <span className="text-gray-300">—</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Pagination
+        page={page}
+        totalPages={data?.total_pages ?? 1}
+        total={data?.total ?? 0}
+        pageSize={20}
+        onPageChange={setPage}
+        isLoading={isLoading}
+      />
     </div>
   )
 }

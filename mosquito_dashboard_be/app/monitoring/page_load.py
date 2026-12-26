@@ -30,9 +30,9 @@ ROUTES = (
     "/", "/apis", "/approval/research", "/audit-logs", "/data-quality", "/date-range",
     "/device-clusters", "/device-clusters/[id]",
     "/devices", "/devices/[id]", "/devices/[id]/edit", "/devices/add",
-    "/feedback", "/feedback/manage", "/historical-data", "/imports", "/imports/history",
+    "/feedback", "/historical-data", "/imports", "/imports/history",
     "/map", "/map/sensor/[id]", "/model-performance", "/notifications", "/profile", "/reports",
-    "/sensor-data", "/settings", "/site-comparison", "/system-health", "/trap-counts",
+    "/sensor-data", "/settings", "/site-comparison", "/site-comparison/site", "/system-health", "/trap-counts",
     "/users",
 )
 # Static routes first, so /devices/add wins over /devices/[id].

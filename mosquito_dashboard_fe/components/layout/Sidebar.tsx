@@ -8,7 +8,7 @@ import profile from '../../public/images/profile.png'
 import {
   Activity, House, Map, ChartNoAxesCombined, Satellite,
   UserRoundPlus, ChevronDown, ChevronRight,
-  Columns3, EllipsisVertical, FileBarChart, Gauge, KeyRound, LogIn, LogOut, MessageSquare, Settings, User, X
+  EllipsisVertical, FileBarChart, Gauge, KeyRound, LogIn, LogOut, MessageSquare, Settings, User, X
 } from 'lucide-react'
 import Link from 'next/link'
 import { useCurrentUser } from '@/hooks/authentication'
@@ -75,16 +75,15 @@ export const navItems: NavItem[] = [
     ],
   },
   {
-    // Weekly/monthly surveillance report. Every signed-in role; guests never see it.
+    // Weekly/monthly surveillance report and communities side by side
+    // (GET /dashboard/sites). Every signed-in role; guests never see them.
     label: 'Reports',
     icon: <FileBarChart size={19} />,
     href: '/reports',
-  },
-  {
-    // Communities side by side (GET /dashboard/sites). Signed-in users.
-    label: 'Compare sites',
-    icon: <Columns3 size={19} />,
-    href: '/site-comparison',
+    subItems: [
+      { label: 'Surveillance Report', href: '/reports' },
+      { label: 'Compare Sites', href: '/site-comparison' },
+    ],
   },
   {
     label: 'Administration',
@@ -110,15 +109,11 @@ export const navItems: NavItem[] = [
     ],
   },
   {
-    // Every signed-in member: the public change log + their own submissions.
-    // Admins also triage (scoped to their cluster server-side).
+    // Admins read what members sent (cluster admins: their cluster, server-side).
     label: 'Feedback',
     icon: <MessageSquare size={19} />,
     href: '/feedback',
-    subItems: [
-      { label: 'You said, we did', href: '/feedback' },
-      { label: 'Triage', href: '/feedback/manage', roles: ['SUPER_ADMIN', 'ADMIN'] },
-    ],
+    roles: ['SUPER_ADMIN', 'ADMIN'],
   },
   {
     // No roles array: every authenticated user may hold API keys (and it
