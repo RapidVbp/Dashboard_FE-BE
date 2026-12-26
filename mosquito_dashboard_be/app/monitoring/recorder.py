@@ -24,6 +24,7 @@ broker_state: dict = {
     "since": None,            # when the current connected/disconnected state began
     "last_message_at": None,  # last MQTT message received (any device, any topic)
     "started_at": datetime.utcnow(),
+    "shutting_down": False,   # set just before the API stops its own MQTT client
 }
 
 
@@ -35,6 +36,12 @@ def mark_connected() -> None:
 def mark_disconnected() -> None:
     broker_state["connected"] = False
     broker_state["since"] = datetime.utcnow()
+
+
+def mark_shutting_down() -> None:
+    """The API is stopping (restart, deploy, dev reload): the disconnect that
+    follows is ours, not the broker dropping us, so it isn't a problem."""
+    broker_state["shutting_down"] = True
 
 
 def mark_message() -> None:

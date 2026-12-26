@@ -10,7 +10,7 @@ NEVER constructs notifications. It calls:
 `emit` NEVER raises: any failure is logged and swallowed, so a notification
 bug can never break ingestion or a request. Each event maps to a rule here
 (recipients, severity, dedupe window, message template, icon, action_url) per
-the trigger matrix in NOTIFICATIONS_PLAN.md §4.
+the trigger matrix in docs/notifications/EVENT_FLOWS.md §1.
 
 Event context is passed as kwargs. Expected context per event (extra kwargs
 are tolerated and ignored):
@@ -21,6 +21,8 @@ are tolerated and ignored):
                                   aware and preferred; voltage is a flat-threshold
                                   fallback for when pct is missing)
     TRAP_TRIGGERED               device            (caller detects the false→true flip)
+    DETECTION_LINK_DOWN          device            (caller detects esp1_link_alive true/null→false)
+    DETECTION_LINK_RESTORED      device            (caller detects esp1_link_alive false→true)
     EXTREME_TEMPERATURE          device, temperature
     EXTREME_HUMIDITY             device, humidity
     SENSOR_MALFUNCTION           device, reason?
@@ -117,6 +119,8 @@ class NotificationEvent(StrEnum):
     ACTIVITY_SURGE = "ACTIVITY_SURGE"
     LOW_BATTERY = "LOW_BATTERY"
     TRAP_TRIGGERED = "TRAP_TRIGGERED"
+    DETECTION_LINK_DOWN = "DETECTION_LINK_DOWN"
+    DETECTION_LINK_RESTORED = "DETECTION_LINK_RESTORED"
     EXTREME_TEMPERATURE = "EXTREME_TEMPERATURE"
     EXTREME_HUMIDITY = "EXTREME_HUMIDITY"
     SENSOR_MALFUNCTION = "SENSOR_MALFUNCTION"
@@ -315,6 +319,42 @@ def _trap_triggered(service, *, device, **_):
         device_id=device.id,
         dedupe_key=f"trap:{device.id}",
         dedupe_window_minutes=DEDUPE_TRAP_MIN,
+    )
+
+
+def _detection_link_down(service, *, device, **_):
+    # Edge-triggered by the caller (one alert per outage); the window only stops
+    # a flapping link from paging the cluster on every reading.
+    service.notify_cluster(
+        device.cluster_id,
+        title=f"Detection offline on {device.name}",
+        body=(f"{device.name} is still sending sensor data, but its gateway can't reach "
+              "the listening unit, so it can't detect mosquitoes. Until this clears, "
+              "zero detections from this trap mean unknown, not none."),
+        notification_type=NotificationType.DETECTION_LINK_DOWN,
+        severity=NotificationSeverity.WARNING,
+        category=NotificationCategory.DEVICE,
+        payload={"device_uuid": device.device_uuid},
+        icon="mic-off",
+        action_url=f"/devices/{device.id}",
+        device_id=device.id,
+        dedupe_key=f"link_down:{device.id}",
+        dedupe_window_minutes=60,
+    )
+
+
+def _detection_link_restored(service, *, device, **_):
+    service.notify_cluster(
+        device.cluster_id,
+        title=f"Detection back on {device.name}",
+        body=f"{device.name}'s gateway can reach its listening unit again; detection has resumed.",
+        notification_type=NotificationType.DETECTION_LINK_RESTORED,
+        severity=NotificationSeverity.SUCCESS,
+        category=NotificationCategory.DEVICE,
+        payload={"device_uuid": device.device_uuid},
+        icon="mic",
+        action_url=f"/devices/{device.id}",
+        device_id=device.id,
     )
 
 
@@ -806,6 +846,8 @@ _HANDLERS = {
     NotificationEvent.ACTIVITY_SURGE: _activity_surge,
     NotificationEvent.LOW_BATTERY: _low_battery,
     NotificationEvent.TRAP_TRIGGERED: _trap_triggered,
+    NotificationEvent.DETECTION_LINK_DOWN: _detection_link_down,
+    NotificationEvent.DETECTION_LINK_RESTORED: _detection_link_restored,
     NotificationEvent.EXTREME_TEMPERATURE: _extreme_temperature,
     NotificationEvent.EXTREME_HUMIDITY: _extreme_humidity,
     NotificationEvent.SENSOR_MALFUNCTION: _sensor_malfunction,

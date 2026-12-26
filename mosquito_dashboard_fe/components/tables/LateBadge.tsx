@@ -1,5 +1,5 @@
 import type { UploadTiming } from "@/types/api";
-import { formatTimestamp, parseApiDate } from "@/lib/date";
+import { formatTimestamp, minutesText, parseApiDate } from "@/lib/date";
 
 // Late uploads: rows a device stored offline and sent later. The backend
 // decides late / over 30 days (app/device/late_upload.py); null = unknown.
@@ -7,25 +7,25 @@ type Row = Partial<UploadTiming> & { timestamp?: string | null };
 
 function delayText(row: Row): string {
   if (!row.received_at || !row.timestamp) return "";
-  const minutes = Math.floor((parseApiDate(row.received_at).getTime() - parseApiDate(row.timestamp).getTime()) / 60000);
-  const d = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60), m = minutes % 60;
-  const parts = d ? [`${d} d`, h && `${h} h`] : [h && `${h} h`, `${m} min`];
-  return parts.filter(Boolean).join(" ");
+  return minutesText(Math.floor((parseApiDate(row.received_at).getTime() - parseApiDate(row.timestamp).getTime()) / 60000));
 }
 
-/** "Late" / "Over 30 days" / "On time", or "" when unknown — the CSV value. */
+/** CSV value: "On time", "3 h 20 min late", or "" when unknown. */
 export function uploadLabel(row: Row): string {
   if (row.late == null) return "";
-  return row.over_30_days ? "Over 30 days" : row.late ? "Late" : "On time";
+  return row.late ? `${delayText(row)} late` : "On time";
 }
 
-/** Badge for late rows; nothing for on-time; "—" when unknown (no arrival time). */
+/** Delivery cell: how long after it was recorded the row reached the server.
+ * "On time" under 1 h; "3 h 20 min late" (orange) or, past 30 days, red;
+ * "—" when unknown (no arrival time). */
 export function LateBadge({ row }: { row: Row }) {
-  if (row.late == null) return <>—</>;
-  if (!row.late) return null;
-  const detail = `Arrived ${formatTimestamp(row.received_at)}, ${delayText(row)} after capture`;
+  if (row.late == null) return <span className="text-gray-400" title="Arrival time not recorded">—</span>;
+  if (!row.late) return <span className="text-gray-400" title="Reached the server within an hour of being recorded">On time</span>;
+  const detail = `Recorded ${formatTimestamp(row.timestamp)}, reached the server ${formatTimestamp(row.received_at)}`;
   return (
-    <span title={detail} className="relative px-2 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-800">
+    <span title={detail}
+      className={`px-2 py-0.5 rounded-full text-xs font-semibold ${row.over_30_days ? "bg-red-100 text-red-800" : "bg-orange-100 text-orange-800"}`}>
       {uploadLabel(row)}
       <span className="sr-only">: {detail}</span>
     </span>

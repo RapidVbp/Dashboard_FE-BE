@@ -39,6 +39,18 @@ require_member = require_roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADM
 # rejected as future. Tune if devices/phones drift more.
 FUTURE_TOLERANCE = timedelta(minutes=5)
 
+# A collection is compared only if the trap reported throughout: no gap between
+# live sensor readings (or from the period's edges) longer than this. A trap off
+# for hours would under-count and look like the model's fault. 30 min of a
+# 24 h collection is ~2%. Tune with the trap's real reporting interval.
+COVERAGE_MAX_GAP = timedelta(minutes=30)
+
+# What the model can name, so what can be matched against a hand count. Staff
+# "other" (a different genus) and "unknown" (couldn't sex it) have no AI
+# equivalent; the AI's unsure/mixed has no staff equivalent. Neither is compared.
+AI_GENERA = ("anopheles", "aedes", "culex")
+AI_SEXES = ("female", "male")
+
 Genus = Literal["anopheles", "aedes", "culex", "other"]
 Sex = Literal["female", "male", "unknown"]
 
@@ -102,15 +114,24 @@ class AiOnlyGroup(BaseModel):
     ai: int
 
 
+class StaffOnlyGroup(BaseModel):
+    genus: str
+    sex: str
+    manual: int
+
+
 class CollectionComparison(BaseModel):
     device_id: int
     device_name: str
     cluster_id: Optional[int] = None
     period_start: datetime
     period_end: datetime
-    # False = no live sensor reading in the period: an AI count of 0 then
-    # means "device not reporting", not "no mosquitoes".
+    # True only if the trap reported throughout (no gap over COVERAGE_MAX_GAP).
+    # False: the AI count is incomplete, so the collection is not compared.
     device_reporting: bool
+    # Longest stretch without a live sensor reading, edges included; None = no
+    # reading at all in the period.
+    longest_gap_minutes: Optional[int] = None
     entries: list[ManualCountResponse]
     # Only the genus x sex groups staff actually entered; totals cover these.
     groups: list[ComparisonGroup]
@@ -119,17 +140,20 @@ class CollectionComparison(BaseModel):
     difference: int  # ai_total - manual_total
     # AI detections in groups nobody counted by hand — shown, never compared.
     ai_not_counted: list[AiOnlyGroup]
+    # AI detections where the model wasn't sure of genus or sex (unsure/mixed/blank).
+    ai_not_sure: int = 0
+    # Staff counts the AI can't name: genus "other" or sex "unknown".
+    staff_only: list[StaffOnlyGroup] = []
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-def _ai_group(genus: Optional[str], sex: Optional[str]) -> tuple[str, str]:
-    """Map stored AI strings onto the manual genus x sex buckets. Genus is
-    stored lowercase; sex is "" when missing. Anything unrecognised (or an
-    event without its reading row) lands in other/unknown."""
+def _ai_group(genus: Optional[str], sex: Optional[str]) -> Optional[tuple[str, str]]:
+    """The manual genus x sex group an AI detection matches, or None when the
+    model wasn't sure of either (unsure/mixed/blank, or no reading row)."""
     g = (genus or "").strip().lower()
     s = (sex or "").strip().lower()
-    return (g if g in GENERA else "other", s if s in SEXES else "unknown")
+    return (g, s) if g in AI_GENERA and s in AI_SEXES else None
 
 
 def _ai_counts(session: Session, device_id: int, start: datetime, end: datetime) -> dict:
@@ -143,20 +167,27 @@ def _ai_counts(session: Session, device_id: int, start: datetime, end: datetime)
         .group_by(MosquitoIndividualReading.genus, MosquitoIndividualReading.sex)
         .all()
     )
-    counts: dict = defaultdict(int)
+    counts: dict = defaultdict(int)  # key None = model not sure
     for genus, sex, n in rows:
         counts[_ai_group(genus, sex)] += n
     return counts
 
 
-def _device_reporting(session: Session, device_id: int, start: datetime, end: datetime) -> bool:
-    return session.query(
-        session.query(SensorDeviceReading.id)
-        .filter(SensorDeviceReading.device_id == device_id,
-                SensorDeviceReading.timestamp >= start, SensorDeviceReading.timestamp < end,
-                ANALYSIS_SENSOR_READING)
-        .exists()
-    ).scalar()
+def longest_gap(times: list[datetime], start: datetime, end: datetime) -> Optional[timedelta]:
+    """Longest stretch of [start, end) with no reading; None if there is none."""
+    if not times:
+        return None
+    edges = [start, *times, end]
+    return max(b - a for a, b in zip(edges, edges[1:]))
+
+
+def _coverage(session: Session, device_id: int, start: datetime, end: datetime) -> Optional[timedelta]:
+    times = [t for (t,) in session.query(SensorDeviceReading.timestamp)
+             .filter(SensorDeviceReading.device_id == device_id,
+                     SensorDeviceReading.timestamp >= start, SensorDeviceReading.timestamp < end,
+                     ANALYSIS_SENSOR_READING)
+             .order_by(SensorDeviceReading.timestamp)]
+    return longest_gap(times, start, end)
 
 
 def _load_for_edit(session: Session, user: UserResponse, count_id: int) -> ManualTrapCount:
@@ -187,23 +218,28 @@ def compare_collections(session: Session, rows: list) -> list[CollectionComparis
         for e in entries:
             manual[(e.genus, e.sex)] += e.count
         ai = _ai_counts(session, dev_id, start, end)
+        gap = _coverage(session, dev_id, start, end)
         # Compare only what was entered: a group nobody counted is unknown, not 0.
-        keys = [(g, s) for g in GENERA for s in SEXES]
+        keys = [(g, s) for g in AI_GENERA for s in AI_SEXES]
         groups = [
             ComparisonGroup(genus=g, sex=s, manual=manual[(g, s)], ai=ai.get((g, s), 0),
                             difference=ai.get((g, s), 0) - manual[(g, s)])
             for g, s in keys if (g, s) in manual
         ]
-        manual_total, ai_total = sum(manual.values()), sum(g.ai for g in groups)
+        manual_total, ai_total = sum(g.manual for g in groups), sum(g.ai for g in groups)
         result.append(CollectionComparison(
             device_id=dev_id, device_name=device.name, cluster_id=device.cluster_id,
             period_start=start, period_end=end,
-            device_reporting=_device_reporting(session, dev_id, start, end),
+            device_reporting=gap is not None and gap <= COVERAGE_MAX_GAP,
+            longest_gap_minutes=None if gap is None else round(gap.total_seconds() / 60),
             entries=[ManualCountResponse.model_validate(e) for e in entries],
             groups=groups, manual_total=manual_total, ai_total=ai_total,
             difference=ai_total - manual_total,
             ai_not_counted=[AiOnlyGroup(genus=g, sex=s, ai=ai[(g, s)])
                             for g, s in keys if (g, s) not in manual and ai.get((g, s))],
+            ai_not_sure=ai.get(None, 0),
+            staff_only=[StaffOnlyGroup(genus=g, sex=s, manual=manual[(g, s)])
+                        for g in GENERA for s in SEXES if (g, s) in manual and (g, s) not in keys],
         ))
     return result
 

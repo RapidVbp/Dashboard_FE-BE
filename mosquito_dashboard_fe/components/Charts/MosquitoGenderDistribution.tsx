@@ -6,11 +6,43 @@ import {
   Cell,
   ResponsiveContainer,
   Tooltip,
+  Sector,
+  type PieSectorDataItem,
 } from "recharts";
 import { useState } from "react";
 import Skeleton from "react-loading-skeleton";
 
 export type GenderGroupBy = "day" | "month" | "year";
+
+type Slice = { name: string; value: number; color: string };
+
+// Hovered slice pops out a little.
+function ActiveSlice(props: PieSectorDataItem) {
+  return <Sector {...props} outerRadius={(props.outerRadius ?? 0) + 10} />;
+}
+
+// Same solid blue box as the Mosquito Monitoring tooltip.
+function SliceTooltip({
+  active,
+  payload,
+  total,
+}: {
+  active?: boolean;
+  payload?: Array<{ value: number; payload?: Slice }>;
+  total: number;
+}) {
+  const slice = payload?.[0]?.payload;
+  if (!active || !slice) return null;
+  const pct = total ? Math.round((slice.value / total) * 100) : 0;
+  return (
+    <div className="rounded-lg bg-primary px-3 py-2 text-white shadow-xl ring-2 ring-white">
+      <div className="text-[11px] text-white/75">{slice.name}</div>
+      <div className="text-sm font-semibold font-mulish tabular-nums">
+        {slice.value.toLocaleString()} <span className="text-xs font-normal text-white/80">({pct}%)</span>
+      </div>
+    </div>
+  );
+}
 
 export default function MosquitoGenderDistribution({
   male,
@@ -31,20 +63,20 @@ export default function MosquitoGenderDistribution({
   const effectiveRange = groupBy ?? range;
 
   const data = [
-    { name: "Male", value: typeof male === "number" ? male : 0, color: "#3DBB5D" },
-    { name: "Female", value: typeof female === "number" ? female : 0, color: "#F04362" },
+    { name: "Male", value: typeof male === "number" ? male : 0, color: "#90CAF9" },
+    { name: "Female", value: typeof female === "number" ? female : 0, color: "#1565C0" },
   ];
   const total = data.reduce((acc, item) => acc + item.value, 0);
 
   return (
-    <div className="bg-white rounded-lg font-raleway p-3 border border-gray-200 w-full">
+    <div data-export="gender" className="bg-white rounded-2xl shadow-sm border border-gray-100 font-raleway p-4 sm:p-6 w-full lg:h-[440px] flex flex-col">
       {/* Header */}
-      <div className="flex flex-wrap gap-2 justify-between items-center mb-6">
-        <div>
-          <h2 className="text-sm font-semibold text-gray-800">
+      <div className="flex items-start justify-between gap-3 mb-4 pb-4 border-b border-gray-100">
+        <div className="min-w-0">
+          <h2 className="font-raleway text-base font-semibold text-gray-800">
             Mosquito Gender Distribution
           </h2>
-          <p className="text-xs text-gray-400 mt-0.5">Share of female vs male mosquitoes detected</p>
+          <p className="text-[13px] text-gray-400 mt-0.5">Share of female vs male mosquitoes detected</p>
         </div>
 
         {!hideFilter && (
@@ -55,7 +87,7 @@ export default function MosquitoGenderDistribution({
               if (onGroupByChange) onGroupByChange(next);
               else setRange(next);
             }}
-            className="border border-gray focus:ring-0 focus:outline-none focus:border-primary rounded-xl px-4 py-2 text-sm bg-white"
+            className="control shrink-0 focus:outline-none focus:border-primary"
           >
             <option value="year">Last Year</option>
             <option value="month">Last Month</option>
@@ -64,10 +96,8 @@ export default function MosquitoGenderDistribution({
         )}
       </div>
 
-      <hr className="mb-8 border-gray-200" />
-
       {isLoading ? (
-        <div className="flex flex-col sm:flex-row items-center sm:justify-between gap-4 pb-8">
+        <div className="flex flex-1 min-h-0 flex-col sm:flex-row items-center sm:justify-between gap-4 pb-8">
           <div className="space-y-8 w-full sm:w-1/3 p-4">
             {[1, 2].map((i) => (
               <div key={i} className="flex items-center gap-4">
@@ -79,12 +109,12 @@ export default function MosquitoGenderDistribution({
               </div>
             ))}
           </div>
-          <div className="w-full max-w-[350px] h-[240px] sm:h-[400px] flex items-center justify-center">
+          <div className="w-full max-w-[350px] h-[240px] sm:h-[320px] lg:h-full flex items-center justify-center">
             <Skeleton circle width={200} height={200} />
           </div>
         </div>
       ) : (
-        <div className="flex flex-col sm:flex-row items-center sm:justify-between gap-4">
+        <div className="flex flex-1 min-h-0 flex-col sm:flex-row items-center sm:justify-between gap-4">
           {/* Legend */}
           <div className="space-y-4 sm:space-y-8 self-start sm:self-auto">
             {data.map((item) => (
@@ -106,32 +136,24 @@ export default function MosquitoGenderDistribution({
           </div>
 
           {/* Pie Chart */}
-          <div className="w-full max-w-[350px] h-[240px] sm:h-[400px] relative">
+          <div className="w-full max-w-[350px] h-[240px] sm:h-[320px] lg:h-full relative">
             <ResponsiveContainer>
               <PieChart aria-label="Mosquito Gender Distribution. Share of female vs male mosquitoes detected">
-                <Tooltip
-                  formatter={(value?: number, name?: string) => {
-                    const num = value ?? 0;
-                    if (!total) return [`${num} (0%)`, name ?? ""];
-                    return [
-                      `${num} (${Math.round((num / total) * 100)}%)`,
-                      name ?? "",
-                    ];
-                  }}
-                  contentStyle={{
-                    borderRadius: "12px",
-                    border: "1px solid #E5E7EB",
-                    fontSize: "12px",
-                  }}
-                />
+                <Tooltip content={<SliceTooltip total={total} />} wrapperStyle={{ outline: "none" }} />
 
                 <Pie
                   data={data}
                   dataKey="value"
                   nameKey="name"
                   innerRadius={0}
-                  outerRadius="85%"
+                  outerRadius="80%"
                   paddingAngle={0}
+                  stroke="#fff"
+                  strokeWidth={4}
+                  strokeLinejoin="round"
+                  activeShape={ActiveSlice}
+                  animationDuration={800}
+                  animationEasing="ease-out"
                 >
                   {data.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />

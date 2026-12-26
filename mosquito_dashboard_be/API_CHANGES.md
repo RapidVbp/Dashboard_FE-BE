@@ -828,7 +828,7 @@ failure in non-technical language. Status polls every 10s, feeds every 30s.
 
 ---
 
-## 14. Unregistered-device detection (closes TODO.md §1)
+## 14. Unregistered-device detection (was TODO.md §1)
 
 MQTT data from an unregistered UUID used to be dropped with only a server log
 line. It is still dropped (no auto-registration — an unknown publisher may be
@@ -1424,3 +1424,16 @@ is now measured instead of `not_measured`.
 | Site comparison | `app/dashboard/sites.py`, `app/dashboard/reporting.py`, `app/core/main.py`, `tests/test_site_comparison.py`; FE: `app/(dashboard)/site-comparison/page.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx` (comment), `lib/csv.ts` (optional no-timestamp filename), `components/Charts/HourlyActivityChart.tsx` (exports genus colours), `hooks/sites.ts`, `queries/dashboard/sitesQueries.ts` |
 | Feedback | `app/feedback/{models,routes}.py`, `app/notification/{enums,events}.py`, `app/audit/models.py`, `app/core/main.py`, `alembic/versions/d5e6f7a8b9c0_add_feedback.py`, `tests/test_feedback.py`; FE: `app/(dashboard)/feedback/page.tsx`, `app/(dashboard)/feedback/manage/page.tsx`, `components/feedback/{FeedbackButton,StatusBadge}.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx`, `hooks/feedback.ts`, `queries/feedback/feedbackQueries.ts`, `actions/feedbackMutation.ts` |
 | Page load time | `app/monitoring/page_load.py`, `app/monitoring/system_performance.py`, `app/core/main.py`, `alembic/env.py`, `alembic/versions/e6f7a8b9c0d1_add_page_load.py`, `tests/test_page_load.py`, `tests/test_system_performance.py`; FE: `components/PageLoadReporter.tsx`, `app/(dashboard)/layout.tsx`, `app/(dashboard)/model-performance/page.tsx` (System performance section), `queries/monitoring/monitoringQueries.ts` |
+
+---
+
+## Dashboard totals: change vs the previous period (additive)
+
+`GET /dashboard` → `totals` gains two fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `previous_mosquito_count` | int | Mosquitoes in the equally long window just before the totals window (end-exclusive) |
+| `mosquito_count_change_pct` | float \| null | % change vs that window, 1 decimal. `null` when the previous window had no mosquitoes, or when it starts before the scoped devices' first live event (a part-covered window would show a false rise) |
+
+Works for the rolling windows and for a custom `start_date`/`end_date` range. Same scope (clusters, region, device) as the other totals.

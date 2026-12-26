@@ -37,13 +37,28 @@ def list_audit_logs(
     actor_email: Optional[str] = Query(default=None, description="Substring match"),
     start_date: Optional[datetime] = Query(default=None),
     end_date: Optional[datetime] = Query(default=None),
+    target_type: Optional[str] = Query(default=None),
+    target_id: Optional[str] = Query(default=None, description="Exact match"),
+    ip: Optional[str] = Query(default=None, description="Exact match"),
+    actor_user_id: Optional[int] = Query(default=None),
     session: Session = Depends(get_db),
 ):
     q = session.query(AuditLog)
     if action:
         q = q.filter(AuditLog.action == str(action))
+    if target_type:
+        q = q.filter(AuditLog.target_type == target_type)
+    if target_id:
+        q = q.filter(AuditLog.target_id == target_id)
+    if ip:
+        # Exact: "entries from 10.0.0.1" must not also return 10.0.0.15.
+        q = q.filter(AuditLog.ip == ip.strip())
+    if actor_user_id is not None:
+        q = q.filter(AuditLog.actor_user_id == actor_user_id)
     if actor_email:
-        q = q.filter(AuditLog.actor_email.ilike(f"%{actor_email}%"))
+        # Escape LIKE wildcards so "john_doe" doesn't also match "johnXdoe".
+        term = actor_email.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        q = q.filter(AuditLog.actor_email.ilike(f"%{term}%", escape="\\"))
     if start_date:
         q = q.filter(AuditLog.occurred_at >= start_date)
     if end_date:
@@ -67,3 +82,13 @@ def list_audit_logs(
 def list_audit_actions():
     """The filter dropdown's option list — kept server-side so it can't drift."""
     return [a.value for a in AuditAction]
+
+
+@router.get("/target-types", response_model=list[str])
+def list_audit_target_types(session: Session = Depends(get_db)):
+    """Target kinds actually present, for the filter dropdown."""
+    rows = (session.query(AuditLog.target_type)
+            .filter(AuditLog.target_type.isnot(None))
+            .distinct().order_by(AuditLog.target_type).all())
+    return [t for (t,) in rows]
+

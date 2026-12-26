@@ -2,14 +2,16 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Columns3, ChevronDown } from "lucide-react";
+import OptionCheck, { optionRowClass } from "@/components/ui/OptionCheck";
 
 // Any column-like object identified by its `header` label.
-type ColumnLike = { header: string };
+// hiddenByDefault: starts unticked in the Columns menu (still one click away).
+type ColumnLike = { header: string; hiddenByDefault?: boolean };
 
 // Manages which columns are selected and derives the visible subset.
 export function useColumnVisibility<C extends ColumnLike>(columns: C[]) {
   const [selected, setSelected] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(columns.map((c) => [c.header, true]))
+    Object.fromEntries(columns.map((c) => [c.header, !c.hiddenByDefault]))
   );
 
   // Keep selection in sync if the column set changes (adjusted during render,
@@ -18,7 +20,7 @@ export function useColumnVisibility<C extends ColumnLike>(columns: C[]) {
   if (columns !== prevColumns) {
     setPrevColumns(columns);
     setSelected((prev) =>
-      Object.fromEntries(columns.map((c) => [c.header, prev[c.header] ?? true]))
+      Object.fromEntries(columns.map((c) => [c.header, prev[c.header] ?? !c.hiddenByDefault]))
     );
   }
 
@@ -84,9 +86,9 @@ export default function ColumnVisibilityDropdown<C extends ColumnLike>({
         type="button"
         onClick={toggleMenu}
         disabled={disabled}
-        className="flex items-center gap-2 px-4 py-2 rounded-lg border border-secondary/20 bg-white text-sm font-raleway font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+        className="control font-raleway font-semibold transition-colors hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
       >
-        <Columns3 size={16} className="text-primary" />
+        <Columns3 size={14} className="text-primary" />
         {label} ({selectedCount}/{columns.length})
         <ChevronDown
           size={14}
@@ -123,15 +125,16 @@ export default function ColumnVisibilityDropdown<C extends ColumnLike>({
             {columns.map((c) => (
               <label
                 key={c.header}
-                className="flex items-center gap-2 px-2 py-1.5 rounded-md text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
+                className={`${optionRowClass(!!selected[c.header])} has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary`}
               >
                 <input
                   type="checkbox"
                   checked={!!selected[c.header]}
                   onChange={() => toggle(c.header)}
-                  className="accent-primary"
+                  className="sr-only"
                 />
                 {c.header}
+                <OptionCheck selected={!!selected[c.header]} />
               </label>
             ))}
           </div>

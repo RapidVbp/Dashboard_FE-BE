@@ -117,7 +117,7 @@ def _accuracy_per_site(collections: "list[CollectionComparison]", site_of: dict[
                        period: str) -> Measure:
     sites: dict = {}  # site -> [collections, groups, exact, manual, ai, Σ|diff|]
     for c in collections:
-        if not c.device_reporting:  # its AI 0 means "not reporting", not a count
+        if not c.device_reporting:  # trap offline for part of it: AI count incomplete
             continue
         s = sites.setdefault(site_of[c.device_id], [0, 0, 0, 0, 0, 0])
         s[0] += 1
@@ -228,10 +228,11 @@ def _device_measures(session: Session, scope: Optional[set[int]], start: datetim
 
 def build_measures(session: Session, device_scope: Optional[set[int]], device_measures: bool,
                    start: datetime, end: datetime, days: int, targets: "list[Target]",
-                   collections: "list[CollectionComparison]", site_of: dict[int, str]) -> list[Measure]:
+                   collections: "list[CollectionComparison]", site_of: dict[int, str],
+                   period: Optional[str] = None) -> list[Measure]:
     """`device_measures` False (USER role) leaves out uptime, completeness and GPS fix, and the
     per-page rows of page load time (fleet median only)."""
-    period = f"Last {days} days"
+    period = period or f"Last {days} days"
     zone_why = ("Needs detections checked one by one against confirmed specimens; manual counts only compare "
                 "totals. Devices and regions also have no ecological-zone field yet.")
     measures = _device_measures(session, device_scope, start, end, period) if device_measures else []

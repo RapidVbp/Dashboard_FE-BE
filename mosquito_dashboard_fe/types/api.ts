@@ -26,7 +26,22 @@ export type SensorReading = {
   trap_status: boolean | null;
   /** Gateway↔Listener link. false = "no detections" cannot be trusted. */
   esp1_link_alive: boolean | null;
+  /** Fields changed by an authorised correction -> value as received
+   * (null = none was received). Empty/absent = uncorrected. */
+  original_values?: Record<string, number | null>;
 } & Exclusion & Partial<UploadTiming>;
+
+/** One change in a reading's correction history (SensorReadingCorrectionResponse). */
+export type SensorReadingCorrection = {
+  id: number;
+  reading_id: number;
+  field: string;
+  original_value: number | null;
+  corrected_value: number | null;
+  reason: string;
+  corrected_by_name: string | null;
+  corrected_at: string;
+};
 
 /** When a stored-offline row reached the server (UploadTiming in schema.py).
  * All null = not measured (CSV import, older rows): lateness unknown. */

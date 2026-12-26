@@ -2,7 +2,7 @@ import hashlib
 import secrets
 from datetime import datetime
 
-from sqlalchemy import Integer, String, DateTime, ForeignKey
+from sqlalchemy import JSON, Integer, String, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -34,6 +34,9 @@ class ApiKey(Base):
     revoked_by: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id"), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     total_requests: Mapped[int] = mapped_column(Integer, default=0)
+    # Optional narrowing: the key reads only these clusters, and never more
+    # than its owner can see. NULL = everything the owner can see.
+    cluster_ids: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)
 
     # Two FKs to users — both relationships must name theirs explicitly.
     user = relationship("User", foreign_keys=[user_id])

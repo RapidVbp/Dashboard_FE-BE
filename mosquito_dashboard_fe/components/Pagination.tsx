@@ -47,7 +47,7 @@ export default function Pagination({
   };
 
   const navBtn =
-    "flex items-center gap-1 h-10 lg:h-9 px-3 rounded-lg border border-gray-200 text-sm font-medium text-gray-600 bg-white transition-colors hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:text-gray-600";
+    "flex items-center gap-1 h-9 sm:h-8 px-2.5 rounded-md border border-gray-200 text-xs font-medium text-gray-600 bg-white transition-colors hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:text-gray-600";
 
   return (
     <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-5 font-raleway">
@@ -64,13 +64,13 @@ export default function Pagination({
           className={navBtn}
           aria-label="Previous page"
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={14} />
           <span className="hidden sm:inline">Prev</span>
         </button>
 
         {pages.map((p, i) =>
           p === "..." ? (
-            <span key={`ellipsis-${i}`} className="px-1.5 text-gray-400 text-sm select-none">…</span>
+            <span key={`ellipsis-${i}`} className="px-1 text-gray-400 text-xs select-none">…</span>
           ) : (
             <button
               key={p}
@@ -78,7 +78,7 @@ export default function Pagination({
               onClick={() => go(p)}
               disabled={isLoading}
               aria-current={p === page ? "page" : undefined}
-              className={`h-10 min-w-10 lg:h-9 lg:min-w-9 px-3 rounded-lg text-sm font-medium transition-colors ${
+              className={`h-9 min-w-9 sm:h-8 sm:min-w-8 px-2 rounded-md text-xs font-medium transition-colors ${
                 p === page
                   ? "bg-primary text-white shadow-sm"
                   : "border border-gray-200 text-gray-600 bg-white hover:border-primary hover:text-primary"
@@ -97,7 +97,7 @@ export default function Pagination({
           aria-label="Next page"
         >
           <span className="hidden sm:inline">Next</span>
-          <ChevronRight size={16} />
+          <ChevronRight size={14} />
         </button>
       </div>
     </div>

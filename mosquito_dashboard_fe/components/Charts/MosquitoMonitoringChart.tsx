@@ -9,7 +9,10 @@ import {
   ResponsiveContainer,
   Tooltip,
   ReferenceArea,
+  ReferenceLine,
 } from "recharts";
+import { useState } from "react";
+import { niceStep } from "@/lib/chartTicks";
 import Skeleton from "react-loading-skeleton";
 import { useChartZoom, ResetZoomButton, zoomAreaProps } from "./useChartZoom";
 
@@ -19,7 +22,7 @@ export type MosquitoMonitoringPoint = {
   count: number;
 };
 
-function SpeechBubbleTooltip({
+function ValueTooltip({
   active,
   payload,
   label,
@@ -32,14 +35,11 @@ function SpeechBubbleTooltip({
   const tooltipLabel = payload?.[0]?.payload?.tooltipLabel ?? label;
 
   return (
-    <div className="relative px-4 py-2.5 rounded-2xl bg-secondary text-white text-sm font-medium shadow-lg">
-      <div className="text-white/90 text-xs mb-0.5">{tooltipLabel}</div>
-      <div>Count: {payload[0].value}</div>
-      {/* Speech bubble tail */}
-      <div
-        className="absolute left-1/2 -translate-x-1/2 -bottom-2 w-0 h-0 border-l-8 border-l-transparent border-r-8 border-r-transparent border-t-10 border-t-secondary"
-        aria-hidden
-      />
+    <div className="rounded-lg bg-primary px-3 py-2 text-white shadow-xl ring-2 ring-white">
+      <div className="text-[11px] text-white/75">{tooltipLabel}</div>
+      <div className="text-sm font-semibold font-mulish tabular-nums">
+        {payload[0].value.toLocaleString()} <span className="text-xs font-normal text-white/80">mosquitoes</span>
+      </div>
     </div>
   );
 }
@@ -62,25 +62,30 @@ export default function MosquitoMonitoringChart({
   const zoom = useChartZoom(data, "xLabel");
   // Scale the y-axis to the visible slice so zooming in rescales vertically too.
   const maxCount = Math.max(0, ...zoom.data.map((p) => (typeof p.count === "number" ? p.count : 0)));
-  const yMax = Math.max(1, Math.ceil(maxCount * 1.2));
-  const tickCount = yMax <= 6 ? yMax + 1 : 6;
+  // Round ticks (1/2/5 × 10^n steps) so the axis reads 0, 15, 30… not …45, 51.
+  const step = niceStep(Math.max(maxCount, 1) / 4);
+  const yMax = step * Math.max(1, Math.ceil((maxCount * 1.1) / step));
+  const yTicks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => i * step);
+  // Hovered point, for the horizontal crosshair line (the tooltip cursor only draws the vertical one).
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const activeCount = activeIndex !== null ? zoom.data[activeIndex]?.count : undefined;
 
   return (
-    <div className="bg-white rounded-2xl p-6 font-raleway shadow-sm border border-gray-100 w-full h-full flex flex-col">
+    <div data-export="monitoring" className="bg-white rounded-2xl p-6 font-raleway shadow-sm border border-gray-100 w-full h-full flex flex-col">
       {/* Header */}
-      <div className="flex flex-wrap gap-2 justify-between border-b border-gray pb-4 items-center mb-6">
-        <div>
-          <h2 className="text-sm font-medium tracking-wide text-gray-600">
-            MOSQUITO MONITORING
+      <div className="flex items-start justify-between gap-3 mb-6 pb-4 border-b border-gray-100">
+        <div className="min-w-0">
+          <h2 className="font-raleway text-base font-semibold text-gray-800">
+            Mosquito Monitoring
           </h2>
-          <p className="text-xs text-gray-400 mt-0.5">Total mosquito detections across all traps over time</p>
+          <p className="text-[13px] text-gray-400 mt-0.5">Total mosquito detections across all traps over time</p>
         </div>
 
         {!hideFilter && (
           <select aria-label="Time period"
             value={groupBy}
             onChange={(e) => onGroupByChange?.(e.target.value as MonitoringGroupBy)}
-            className="border border-gray rounded-lg px-3 py-2.5 text-sm text-text-dark focus:ring-0 focus:outline-none bg-white focus:border-primary"
+            className="control shrink-0 focus:outline-none focus:border-primary"
           >
             <option value="year">Last Year</option>
             <option value="month">Last Month</option>
@@ -97,7 +102,7 @@ export default function MosquitoMonitoringChart({
           chart a definite height in every layout — without it the chart
           silently disappears wherever the card is not itself height-constrained
           (e.g. the date-range page). */}
-      <div className="flex-1 min-h-[260px] sm:min-h-[380px] relative select-none touch-pan-y cursor-crosshair">
+      <div className="flex-1 min-h-[240px] sm:min-h-[300px] relative select-none touch-pan-y cursor-crosshair">
         <ResetZoomButton zoom={zoom} />
         <div className="absolute inset-0">
         {isLoading ? (
@@ -106,40 +111,60 @@ export default function MosquitoMonitoringChart({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart aria-label="Mosquito monitoring. Total mosquito detections across all traps over time" data={zoom.data} {...zoom.chartProps}>
+            <AreaChart
+              aria-label="Mosquito monitoring. Total mosquito detections across all traps over time"
+              data={zoom.data}
+              margin={{ top: 8, right: 0, bottom: 0, left: 0 }}
+              {...zoom.chartProps}
+              onMouseMove={(state) => {
+                zoom.chartProps.onMouseMove(state);
+                const i = Number(state.activeTooltipIndex);
+                setActiveIndex(Number.isInteger(i) ? i : null);
+              }}
+              onMouseLeave={() => {
+                zoom.chartProps.onMouseLeave();
+                setActiveIndex(null);
+              }}
+            >
               <defs>
                 <linearGradient id="mosquitoGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#1565C0" stopOpacity={0.4} />
-                  <stop offset="95%" stopColor="#1565C0" stopOpacity={0.05} />
+                  <stop offset="0%" stopColor="#1565C0" stopOpacity={0.22} />
+                  <stop offset="100%" stopColor="#1565C0" stopOpacity={0.01} />
                 </linearGradient>
               </defs>
 
-              <CartesianGrid
-                strokeDasharray="4 6"
-                vertical={false}
-                stroke="#E5E7EB"
-              />
+              <CartesianGrid stroke="#F1F2F5" />
 
               <XAxis
                 dataKey="xLabel"
                 tick={{ fill: "#6B7280", fontSize: 12 }}
+                tickMargin={10}
+                minTickGap={24}
                 axisLine={false}
                 tickLine={false}
               />
 
               <YAxis
+                width="auto"
                 domain={[0, yMax]}
-                tickCount={tickCount}
+                ticks={yTicks}
                 allowDecimals={false}
                 tick={{ fill: "#6B7280", fontSize: 12 }}
+                tickMargin={8}
                 axisLine={false}
                 tickLine={false}
               />
 
+              {typeof activeCount === "number" && (
+                <ReferenceLine y={activeCount} stroke="#6B7280" strokeDasharray="3 3" ifOverflow="extendDomain" />
+              )}
+
               <Tooltip
-                content={<SpeechBubbleTooltip />}
-                cursor={{ stroke: "#E5E7EB", strokeWidth: 1, strokeDasharray: "4 4" }}
+                content={<ValueTooltip />}
+                cursor={{ stroke: "#6B7280", strokeWidth: 1, strokeDasharray: "3 3" }}
+                offset={16}
                 wrapperStyle={{ outline: "none" }}
+                animationDuration={150}
               />
 
               {zoom.refArea && (
@@ -147,11 +172,16 @@ export default function MosquitoMonitoringChart({
               )}
 
               <Area
-                type="monotone"
+                type="linear"
                 dataKey="count"
-                stroke="#3B82F6"
-                strokeWidth={3}
+                stroke="#1565C0"
+                strokeWidth={2.5}
+                strokeLinejoin="round"
                 fill="url(#mosquitoGradient)"
+                activeDot={{ r: 6, fill: "#1565C0", stroke: "#fff", strokeWidth: 2 }}
+                isAnimationActive
+                animationDuration={900}
+                animationEasing="ease-out"
               />
             </AreaChart>
           </ResponsiveContainer>

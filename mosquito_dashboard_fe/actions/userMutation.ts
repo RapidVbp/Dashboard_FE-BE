@@ -54,3 +54,26 @@ export async function updateUser(userId: number | string, data: UpdateUserPayloa
     return { success: false, error: message }
   }
 }
+
+/** "Delete": removes the user's access (sign-in, sessions, API keys) but keeps
+ * the account so records they entered stay attributed. Restore via updateUser({ is_active: true }). */
+export async function removeUserAccess(userId: number | string): Promise<UpdateUserResult> {
+  try {
+    await apiFetch(`/auth/users/${userId}`, { method: "DELETE" })
+    return { success: true }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to remove access. Please try again."
+    return { success: false, error: message }
+  }
+}
+
+/** An admin emails someone a link to the reset page; there they request a code and choose their own password. */
+export async function sendPasswordReset(userId: number): Promise<{ success: true; message: string } | { success: false; error: string }> {
+  try {
+    const res = await apiFetch(`/auth/users/${userId}/send-password-reset`, { method: "POST" })
+    return { success: true, message: res?.message ?? "Reset link sent." }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to send the reset link. Please try again."
+    return { success: false, error: message }
+  }
+}

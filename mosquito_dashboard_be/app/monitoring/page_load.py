@@ -28,12 +28,12 @@ RATE_LIMIT_PER_MIN = 10
 # uuids included) are never stored.
 ROUTES = (
     "/", "/apis", "/approval/research", "/audit-logs", "/data-quality", "/date-range",
-    "/device-clusters", "/device-clusters/[id]", "/device-clusters/[id]/edit", "/device-clusters/add",
+    "/device-clusters", "/device-clusters/[id]",
     "/devices", "/devices/[id]", "/devices/[id]/edit", "/devices/add",
     "/feedback", "/feedback/manage", "/historical-data", "/imports", "/imports/history",
     "/map", "/map/sensor/[id]", "/model-performance", "/notifications", "/profile", "/reports",
     "/sensor-data", "/settings", "/site-comparison", "/system-health", "/trap-counts",
-    "/users", "/users/[id]/edit", "/users/add",
+    "/users",
 )
 # Static routes first, so /devices/add wins over /devices/[id].
 _TEMPLATES = sorted((r.split("/") for r in ROUTES), key=lambda t: t.count("[id]"))

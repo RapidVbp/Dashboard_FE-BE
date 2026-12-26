@@ -37,8 +37,10 @@ export type TrapCollection = {
   cluster_id: number | null;
   period_start: string;
   period_end: string;
-  /** false = no live sensor reading in the period, so an AI 0 is not a measured zero */
+  /** true only if the trap reported throughout (no gap over 30 min); false = AI count incomplete */
   device_reporting: boolean;
+  /** longest stretch without a reading; null = no reading at all */
+  longest_gap_minutes: number | null;
   entries: ManualCount[];
   /** Only the genus x sex groups entered by hand; totals cover these */
   groups: ComparisonGroup[];
@@ -48,6 +50,10 @@ export type TrapCollection = {
   difference: number;
   /** AI detections in groups nobody counted by hand — shown, never compared */
   ai_not_counted: { genus: Genus; sex: Sex; ai: number }[];
+  /** AI detections where the model wasn't sure of genus or sex — never matched */
+  ai_not_sure: number;
+  /** Staff counts the AI can't name (genus "other", sex "unknown") — never matched */
+  staff_only: { genus: Genus; sex: Sex; manual: number }[];
 };
 
 export async function getTrapCollections(): Promise<TrapCollection[]> {

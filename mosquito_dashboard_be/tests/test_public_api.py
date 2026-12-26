@@ -22,6 +22,8 @@ def app(db_session):
 
     application = FastAPI()
     application.include_router(public_router, prefix="/api/v1")
+    from app.api_access.errors import install_error_handlers
+    install_error_handlers(application)
     application.dependency_overrides[get_db] = lambda: db_session
     return application
 
@@ -510,3 +512,184 @@ class TestDataReadAudit:
         assert client.get("/api/v1/devices", headers=auth("mk_" + "a" * 43)).status_code == 401
         assert db_session.query(AuditLog).filter(
             AuditLog.action == AuditAction.API_DATA_READ).count() == 0
+
+
+# ── Third-party sync ─────────────────────────────────────────────────────────
+
+class TestSync:
+    def test_updated_since_catches_late_upload(self, client, world, make_api_key, make_reading):
+        """A reading stamped days ago that only ARRIVED now is missed by a
+        timestamp-based pull but returned by updated_since."""
+        raw, _ = make_api_key(world["user"])
+        now = datetime.utcnow()
+        make_reading(world["d1"], timestamp=now - timedelta(days=5), received_at=now - timedelta(days=5))
+        late = make_reading(world["d1"], timestamp=now - timedelta(days=3), received_at=now)
+        make_reading(world["d1"], timestamp=now - timedelta(days=2))  # imported: no arrival time
+
+        since = (now - timedelta(minutes=1)).isoformat()
+        for url, extra in (("/api/v1/sensor-readings", {}),
+                           ("/api/v1/export", {"dataset": "sensor-readings", "format": "jsonl"})):
+            res = client.get(url, params={"updated_since": since, **extra}, headers=auth(raw))
+            assert res.status_code == 200, (url, res.text)
+            ids = ([r["id"] for r in res.json()["items"]] if "items" in res.text[:20]
+                   else [json.loads(x)["id"] for x in res.text.splitlines()])
+            assert ids == [late.id]
+
+    def test_timezone_offsets_mean_the_same_instant(self, client, world, make_api_key, make_reading):
+        raw, _ = make_api_key(world["user"])
+        r = make_reading(world["d1"], timestamp=datetime(2026, 6, 1, 12, 0))
+        # 13:00+01:00 is 12:00 UTC: included at the bound, excluded one second later.
+        hit = client.get("/api/v1/sensor-readings", params={"start_date": "2026-06-01T13:00:00+01:00"}, headers=auth(raw))
+        miss = client.get("/api/v1/sensor-readings", params={"start_date": "2026-06-01T13:00:01+01:00"}, headers=auth(raw))
+        assert [x["id"] for x in hit.json()["items"]] == [r.id]
+        assert miss.json()["items"] == []
+        z = client.get("/api/v1/sensor-readings", params={"end_date": "2026-06-01T12:00:00Z"}, headers=auth(raw))
+        assert [x["id"] for x in z.json()["items"]] == [r.id]
+
+    def test_model_output_and_counting_flag(self, client, world, make_api_key, make_event, db_session):
+        raw, _ = make_api_key(world["user"])
+        kept, rejected, low = (make_event(world["d1"]) for _ in range(3))
+        kept.mosquito_reading.binary_decision = True
+        kept.mosquito_reading.taxon_probs = {"aedes": 0.9, "culex": 0.1}
+        kept.mosquito_reading.inference_ms = 41
+        rejected.mosquito_reading.binary_decision = False
+        low.mosquito_reading.p_mosq = 0.2  # no decision: falls back to the 0.5 threshold
+        db_session.commit()
+
+        items = {r["id"]: r for r in client.get("/api/v1/mosquito-events", headers=auth(raw)).json()["items"]}
+        assert (items[kept.id]["binary_decision"], items[kept.id]["is_mosquito"]) == (True, True)
+        assert items[kept.id]["taxon_probs"] == {"aedes": 0.9, "culex": 0.1}
+        assert items[kept.id]["inference_ms"] == 41
+        assert items[rejected.id]["is_mosquito"] is False
+        assert items[low.id]["is_mosquito"] is False
+
+        text = client.get("/api/v1/export?dataset=mosquito-events&format=csv", headers=auth(raw)).text
+        row = next(r for r in csv.DictReader(io.StringIO(text)) if r["id"] == str(kept.id))
+        assert json.loads(row["taxon_probs"]) == {"aedes": 0.9, "culex": 0.1}  # JSON, not a Python repr
+
+
+class TestKeyClusterLimit:
+    def test_limited_key_sees_only_its_clusters(self, client, world, make_api_key, make_reading, db_session):
+        raw, key = make_api_key(world["user"])
+        key.cluster_ids = [world["public"].id]
+        db_session.commit()
+        make_reading(world["d1"])
+        pub = make_reading(world["dpub"])
+        ids = [r["id"] for r in client.get("/api/v1/sensor-readings", headers=auth(raw)).json()["items"]]
+        assert ids == [pub.id]
+        clusters = [c["id"] for c in client.get("/api/v1/clusters", headers=auth(raw)).json()["items"]]
+        assert clusters == [world["public"].id]
+        # Asking for the owner's other cluster explicitly still yields nothing.
+        res = client.get("/api/v1/sensor-readings", params={"cluster_id": world["c1"].id}, headers=auth(raw))
+        assert res.json()["items"] == []
+
+    def test_limit_never_widens_owner_scope(self, client, world, make_api_key, make_reading, db_session):
+        raw, key = make_api_key(world["user"])
+        key.cluster_ids = [world["c2"].id]  # not visible to the owner
+        db_session.commit()
+        make_reading(world["d2"])
+        assert client.get("/api/v1/sensor-readings", headers=auth(raw)).json()["items"] == []
+
+
+class TestUpdatedSinceSeesChanges:
+    def test_exclusion_after_pull_is_picked_up(self, client, world, make_api_key, make_reading, db_session):
+        from app.device.repository.device_repository import DeviceRepository
+
+        raw, _ = make_api_key(world["user"])
+        old = datetime.utcnow() - timedelta(days=10)
+        r = make_reading(world["d1"], timestamp=old, received_at=old)
+        since = (datetime.utcnow() - timedelta(seconds=5)).isoformat()
+        get = lambda: client.get("/api/v1/sensor-readings", params={"updated_since": since}, headers=auth(raw)).json()["items"]
+        assert get() == []
+        DeviceRepository(db_session).set_exclusion(SensorDeviceReading, world["d1"].id, r.id, world["admin"].id, "sensor fault")
+        assert [(x["id"], x["excluded"]) for x in get()] == [(r.id, True)]
+
+
+class TestDocsMatchApi:
+    """The public reference page is hand-written: fail when it drifts."""
+
+    def test_reference_lists_every_column_and_parameter(self, app):
+        import pathlib
+        import re
+
+        from app.api_access import queries
+
+        page = pathlib.Path(__file__).parents[2] / "mosquito_dashboard_fe" / "public" / "api-reference.html"
+        if not page.exists():
+            pytest.skip("frontend checkout not alongside the backend")
+        html = page.read_text()
+        documented = set(re.findall(r"<code>([a-z_]+)</code>", html))
+        for columns in (queries.SENSOR_READING_COLUMNS, queries.MOSQUITO_EVENT_COLUMNS,
+                        queries.DEVICE_COLUMNS, queries.CLUSTER_COLUMNS):
+            assert set(columns) <= documented, set(columns) - documented
+        params = {p["name"] for path in app.openapi()["paths"].values()
+                  for op in path.values() for p in op.get("parameters", [])
+                  if p["in"] == "query"}
+        assert params <= documented, params - documented
+        assert "device_uuid" not in html  # the traps' upload secret: never published
+
+
+class TestErrorBodies:
+    """Every /api/v1 error: same shape, a stable code, a hint, a request id."""
+
+    def _err(self, res, status, code):
+        assert res.status_code == status, res.text
+        body = res.json()
+        err = body["error"]
+        assert (err["status"], err["code"]) == (status, code)
+        assert body["detail"] == err["message"] and err["message"]
+        assert err["hint"] and err["docs"].endswith(("#errors", "#auth", "#parameters", "#pagination", "#rate-limits"))
+        assert res.headers["X-Request-ID"] == err["request_id"]
+        return err
+
+    def test_key_problems_have_distinct_codes(self, client, world, make_api_key):
+        self._err(client.get("/api/v1/devices"), 401, "missing_api_key")
+        self._err(client.get("/api/v1/devices", headers=auth("nope")), 401, "malformed_api_key")
+        self._err(client.get("/api/v1/devices", headers=auth("mk_" + "a" * 43)), 401, "invalid_api_key")
+        raw, _ = make_api_key(world["user"], revoked_at=datetime.utcnow())
+        self._err(client.get("/api/v1/devices", headers=auth(raw)), 401, "invalid_api_key")
+
+    def test_bad_parameters_are_listed(self, client, world, make_api_key):
+        raw, _ = make_api_key(world["user"])
+        res = client.get("/api/v1/sensor-readings", params={"start_date": "yesterday", "limit": 9999}, headers=auth(raw))
+        err = self._err(res, 422, "invalid_parameter")
+        by_name = {e["parameter"]: e for e in err["errors"]}
+        assert set(by_name) == {"start_date", "limit"}
+        assert by_name["start_date"]["value"] == "yesterday"
+        assert "start_date" in err["message"] and "limit" in err["message"]
+
+    def test_unknown_field_and_bad_cursor(self, client, world, make_api_key):
+        raw, _ = make_api_key(world["user"])
+        err = self._err(client.get("/api/v1/devices", params={"fields": "id,device_uuid"}, headers=auth(raw)),
+                        422, "unknown_field")
+        assert "device_uuid" in err["message"] and "latitude" in err["hint"]
+        self._err(client.get("/api/v1/sensor-readings", params={"cursor": "garbage"}, headers=auth(raw)),
+                  422, "invalid_cursor")
+
+    def test_unknown_path_and_method(self, client, world, make_api_key):
+        raw, _ = make_api_key(world["user"])
+        err = self._err(client.get("/api/v1/readings", headers=auth(raw)), 404, "not_found")
+        assert "/api/v1/sensor-readings" in err["hint"]
+        self._err(client.post("/api/v1/devices", headers=auth(raw)), 405, "method_not_allowed")
+
+    def test_rate_limit_headers_and_429(self, client, world, make_api_key, monkeypatch):
+        monkeypatch.setattr(api_auth, "DATA_RATE_LIMIT_PER_MIN", 2)
+        raw, _ = make_api_key(world["user"])
+        first = client.get("/api/v1/devices", headers=auth(raw))
+        assert (first.headers["X-RateLimit-Limit"], first.headers["X-RateLimit-Remaining"]) == ("2", "1")
+        client.get("/api/v1/devices", headers=auth(raw))
+        res = client.get("/api/v1/devices", headers=auth(raw))
+        err = self._err(res, 429, "rate_limited")
+        assert int(res.headers["Retry-After"]) >= 1 and res.headers["X-RateLimit-Remaining"] == "0"
+        assert "2" in err["hint"]
+
+    def test_key_is_never_echoed(self, client):
+        secret = "mk_" + "s" * 43
+        assert secret not in client.get("/api/v1/devices", headers=auth(secret)).text
+
+    def test_other_paths_keep_default_bodies(self, app, client):
+        @app.get("/elsewhere")
+        def elsewhere():
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="Nope")
+        assert client.get("/elsewhere").json() == {"detail": "Nope"}

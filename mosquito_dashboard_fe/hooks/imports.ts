@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiFetch } from "@/api/base"
 
 // CSV batch import — see mosquito_dashboard_be/app/device/imports.py.
@@ -75,12 +75,44 @@ export const useImports = (filters: ImportFilters = {}) => {
   return useQuery<DataImport[]>({
     queryKey: [...KEY, qs],
     queryFn: () => apiFetch(`/imports${qs ? `?${qs}` : ""}`),
+    // Keep the current list on screen while a new filter loads (no skeleton flash).
+    placeholderData: keepPreviousData,
+  })
+}
+
+export type ImportRows = {
+  batch: DataImport
+  columns: string[]
+  // Values as stored: null = not measured (shown as "—", never filled in).
+  rows: Record<string, string | number | boolean | null>[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+/** The rows one import added (Past imports → View). Off until an import is picked. */
+export const useImportRows = (id: number | null, page: number) => {
+  return useQuery<ImportRows>({
+    queryKey: [...KEY, id, "rows", page],
+    queryFn: () => apiFetch(`/imports/${id}/rows?page=${page}&page_size=50`),
+    enabled: id !== null,
+    // Keep the old page only while paging the same import, never across imports.
+    placeholderData: (prev) => (prev?.batch.id === id ? prev : undefined),
   })
 }
 
 export const useUploadImport = () => {
   const queryClient = useQueryClient()
   return useMutation({
+    // No toast for a check (dry run): it saves nothing, and the page shows its report.
+    meta: {
+      toast: (data, variables) => {
+        if ((variables as { dryRun: boolean }).dryRun) return null
+        const n = (data as ImportReport).rows_to_import
+        return { title: "Import complete", message: `${n.toLocaleString()} row${n === 1 ? "" : "s"} imported.` }
+      },
+    },
     mutationFn: ({ kind, file, dryRun, label }: { kind: ImportKind; file: File; dryRun: boolean; label?: string }): Promise<ImportReport> => {
       const params = new URLSearchParams({ dry_run: String(dryRun), filename: file.name })
       if (label?.trim()) params.set("label", label.trim())
@@ -100,6 +132,7 @@ export const useUploadImport = () => {
 export const useDeleteImport = () => {
   const queryClient = useQueryClient()
   return useMutation({
+      meta: { toast: { title: "Import deleted" } },
     mutationFn: (id: number) => apiFetch(`/imports/${id}`, { method: "DELETE" }),
     onSuccess: () => queryClient.invalidateQueries(),
   })

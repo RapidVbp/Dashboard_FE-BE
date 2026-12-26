@@ -1,6 +1,9 @@
 .DS_Store
 .coverage
 
+# Word docs are local working material, never committed, at any depth.
+*.docx
+
 # Only the two app directories are tracked here; everything else at the repo
 # root is local working material (specs, lesson decks, diagrams, todo notes).
 /*

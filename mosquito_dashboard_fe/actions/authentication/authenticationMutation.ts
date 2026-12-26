@@ -106,23 +106,6 @@ export async function registerUser(data: RegisterFormData): Promise<RegisterResu
   }
 }
 
-export async function createResearcherRequest(userId: number): Promise<{ success: boolean; error?: string }> {
-  try {
-    await apiFetch(
-      "/auth/researcher-requests",
-      {
-        method: "POST",
-        body: JSON.stringify({ user_id: userId }),
-      },
-      true
-    )
-    return { success: true }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to create researcher request."
-    return { success: false, error: message }
-  }
-}
-
 export type AuthActionResult =
   | { success: true; message: string }
   | { success: false; error: string }

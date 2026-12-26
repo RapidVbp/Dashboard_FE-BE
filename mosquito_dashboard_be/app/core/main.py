@@ -15,6 +15,8 @@ from app.notification.routes import router as notification_router
 from app.notification.push_routes import router as push_router
 from app.api_access.routes import router as api_keys_router
 from app.api_access.public_routes import router as public_api_router
+from app.api_access.errors import install_error_handlers
+from app.monitoring import recorder
 from app.monitoring.routes import router as monitoring_router
 from app.monitoring.data_quality import router as data_quality_router
 from app.monitoring.device_health import router as device_health_router
@@ -67,6 +69,7 @@ async def lifespan(app: FastAPI):
         print("Background jobs scheduler stopped")
     except Exception as e:
         print(f"Failed to stop background jobs scheduler: {e}")
+    recorder.mark_shutting_down()  # our own disconnect below is not a broker drop
     await mqtt.mqtt_shutdown()  # <-- stop MQTT client
     print("MQTT client stopped")
     print("Shutting down application...")
@@ -79,7 +82,10 @@ def create_application() -> FastAPI:
     app = FastAPI(
         title="Mosquito Dashboard API",
         version="1.0.0",
-        lifespan=lifespan
+        lifespan=lifespan,
+        docs_url="/docs" if settings.API_DOCS else None,
+        redoc_url="/redoc" if settings.API_DOCS else None,
+        openapi_url="/openapi.json" if settings.API_DOCS else None,
     )
 
     mqtt.init_app(app)  # <-- bind FastMQTT to the app instance
@@ -90,6 +96,8 @@ def create_application() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # The PDF download reads its filename from this header.
+        expose_headers=["Content-Disposition"],
     )
 
     @app.get("/")
@@ -127,6 +135,9 @@ app.include_router(notification_router, tags=["notifications"], prefix="/notific
 app.include_router(push_router, tags=["push"], prefix="/push")
 app.include_router(api_keys_router, tags=["api-keys"], prefix="/api-keys")
 app.include_router(public_api_router, tags=["public-api-v1"], prefix="/api/v1")
+# /api/v1 errors get one documented body (code, message, hint, request_id);
+# every other path keeps FastAPI's default responses.
+install_error_handlers(app)
 app.include_router(monitoring_router, tags=["monitoring"], prefix="/monitoring")
 # Same prefix, own guard: admins (own cluster) + super admins — see data_quality.py.
 app.include_router(data_quality_router, tags=["monitoring"], prefix="/monitoring")

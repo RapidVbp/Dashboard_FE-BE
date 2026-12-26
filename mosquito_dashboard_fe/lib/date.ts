@@ -37,6 +37,13 @@ export function timeAgo(iso: string): string {
   return formatTimestamp(iso);
 }
 
+/** 95 → "1 h 35 min", 3000 → "2 d 2 h". */
+export function minutesText(minutes: number): string {
+  const d = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60), m = minutes % 60;
+  const parts = d ? [d && `${d} d`, h && `${h} h`] : [h && `${h} h`, `${m} min`];
+  return parts.filter(Boolean).join(" ");
+}
+
 /** Elapsed seconds as "under 1 min", "45 min", "2 h 5 min" or "3 d 4 h",
  *  joined with non-breaking spaces so a value never wraps. Negative → "under
  *  1 min"; non-finite → "" (callers omit it). */

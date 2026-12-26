@@ -194,3 +194,40 @@ class TestHourlyActivity:
         # The other cluster's 9am burst is invisible to this member.
         assert by_hour[9]["total"] == 0
         assert body["total"] == 4
+
+
+class TestPreviousPeriodChange:
+    def test_change_vs_previous_window(self, app, client, world, db_session):
+        # 45 days ago sits in the previous 30-day window; 90 days ago in neither.
+        now = datetime.utcnow()
+        db_session.add(MosquitoEvent(device_id=world["d1"].id, timestamp=now - timedelta(days=45), count=4))
+        db_session.add(MosquitoEvent(device_id=world["d1"].id, timestamp=now - timedelta(days=90), count=50))
+        db_session.commit()
+        _as(app, world["super"])
+        t = client.get("/dashboard?totals_group_by=month").json()["totals"]
+        assert (t["total_mosquito_count"], t["previous_mosquito_count"]) == (12, 4)
+        assert t["mosquito_count_change_pct"] == 200.0
+
+    def test_no_percentage_when_previous_window_predates_first_event(self, app, client, world, db_session):
+        # Data starts 45 days ago, inside the previous window: that window is
+        # only half covered, so a % would overstate the rise.
+        db_session.add(MosquitoEvent(device_id=world["d1"].id, timestamp=datetime.utcnow() - timedelta(days=45), count=4))
+        db_session.commit()
+        _as(app, world["super"])
+        t = client.get("/dashboard?totals_group_by=month").json()["totals"]
+        assert t["previous_mosquito_count"] == 4
+        assert t["mosquito_count_change_pct"] is None
+
+    def test_no_percentage_against_an_empty_previous_window(self, app, client, world):
+        _as(app, world["super"])
+        t = client.get("/dashboard?totals_group_by=month").json()["totals"]
+        assert t["previous_mosquito_count"] == 0
+        assert t["mosquito_count_change_pct"] is None
+
+    def test_previous_window_stays_in_scope(self, app, client, world, db_session):
+        # An older event in c2 must not leak into c1 admin's comparison.
+        db_session.add(MosquitoEvent(device_id=world["d2"].id, timestamp=datetime.utcnow() - timedelta(days=45), count=9))
+        db_session.commit()
+        _as(app, world["admin"])
+        t = client.get("/dashboard?totals_group_by=month").json()["totals"]
+        assert t["previous_mosquito_count"] == 0

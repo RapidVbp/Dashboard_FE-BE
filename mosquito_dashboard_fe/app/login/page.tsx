@@ -1,14 +1,11 @@
 "use client"
 
 import React, { useState } from "react"
-import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Eye, EyeOff } from "lucide-react"
+import { Eye, EyeOff, Lock, Mail } from "lucide-react"
 import OtpInput from "@/components/auth/OtpInput"
-import logo from "../../public/images/logo.png"
-import name from "../../public/images/name.png"
-import loginiage from "../../public/images/loginimage.png"
+import AuthShell from "@/components/auth/AuthShell"
 import { useLogin, useVerifyTwoFactor } from "@/hooks/authentication"
 import { resendTwoFactor } from "@/actions/authentication/authenticationMutation"
 import { useAuthStore } from "@/store/authStore"
@@ -91,21 +88,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="w-full min-h-dvh flex flex-row">
-      <div className="w-full lg:w-1/2 min-h-dvh flex justify-center bg-[#F5F5F5] items-center px-6 py-10">
-        <div className="w-full max-w-md flex flex-col">
-          <div className="flex flex-row justify-center gap-2 items-center">
-            <div>
-              <Image src={logo} alt="logo" width={50} height={40} className="h-auto" />
-            </div>
-            <div className="flex justify-center items-center">
-              <Image src={name} alt="name" width={200} height={28} className="w-40 sm:w-[200px] h-auto" />
-            </div>
-          </div>
-
-          <div className="w-full font-raleway text-lg my-5 font-medium text-text-dark text-center">
-            Real-Time Mosquito & Environmental Surveillance
-          </div>
+    <AuthShell title="Sign in" subtitle="Access your surveillance workspace.">
 
 
 {(loginError || isError) && (
@@ -173,17 +156,20 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="flex flex-col gap-4 font-raleway mt-4">
             <div>
               <label htmlFor="email" className="text-dark text-sm mb-2 font-medium block">
-                Email
+                Email address
               </label>
+              <div className="relative">
+              <Mail aria-hidden strokeWidth={1.5} size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
               <input
                 type="email"
                 id="email"
-                placeholder="Enter your email"
+                placeholder="Enter your email address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="w-full py-2.5 px-3 border border-gray focus:ring-0 placeholder:text-sm text-sm focus:border-primary focus:outline-none rounded-md"
+                className="w-full py-2.5 pl-10 pr-3 bg-white border border-gray focus:ring-0 placeholder:text-sm text-sm focus:border-primary focus:outline-none rounded-md"
               />
+              </div>
             </div>
 
             <div>
@@ -191,19 +177,20 @@ export default function LoginPage() {
                 Password
               </label>
               <div className="relative">
+                <Lock aria-hidden strokeWidth={1.5} size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                 <input
                   type={showPassword ? "text" : "password"}
                   id="password"
-                  placeholder="***************"
+                  placeholder="Enter your password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  className="w-full py-2.5 px-3 pr-10 border border-gray focus:ring-0 placeholder:text-sm text-sm focus:border-primary focus:outline-none rounded-md"
+                  className="w-full py-2.5 pl-10 pr-10 bg-white border border-gray focus:ring-0 placeholder:text-sm text-sm focus:border-primary focus:outline-none rounded-md"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((p) => !p)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700 p-2 -m-2"
+                  className="absolute inset-y-0 right-1 flex items-center px-2 text-gray-500 hover:text-gray-700"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? (
@@ -213,10 +200,14 @@ export default function LoginPage() {
                   )}
                 </button>
               </div>
+              <div className="mt-2 flex justify-end">
+                <Link href="/forgot-password" className="text-secondary hover:underline text-sm font-medium">
+                  Forgot password?
+                </Link>
+              </div>
             </div>
 
-
-            <div className="mt-8 w-full">
+            <div className="mt-2 w-full">
               <button
                 type="submit"
                 disabled={isPending}
@@ -230,7 +221,7 @@ export default function LoginPage() {
 
     ) : (
         <div className="ml-2">
-            {isPending ? "Signing in..." : "Login"}
+            {isPending ? "Signing in..." : "Sign in"}
         </div>
     )
 }
@@ -253,24 +244,11 @@ export default function LoginPage() {
             }}
             className="mt-4 w-full py-2.5 px-3 font-raleway border border-primary text-primary font-semibold text-sm rounded-md hover:bg-primary/5 transition-colors"
           >
-            View as Guest
+            Continue as guest
           </button>
-          <p className="mt-2 text-center font-raleway text-xs text-gray-400">
-            Read-only access to public surveillance data — no account needed.
+          <p className="mt-2 text-center font-raleway text-xs text-gray-500">
+            Read-only public access
           </p>
-
-          {/* Self-signup removed — accounts are created by an administrator. */}
-          <div className="mt-4 w-full font-raleway flex flex-col items-center gap-2">
-            <Link href="/forgot-password" className="text-secondary hover:underline text-sm font-medium">
-              Forgot Password?
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      <div className="hidden lg:block lg:w-1/2 relative">
-        <Image src={loginiage} alt="login" fill sizes="50vw" className="object-cover" />
-      </div>
-    </div>
+    </AuthShell>
   )
 }

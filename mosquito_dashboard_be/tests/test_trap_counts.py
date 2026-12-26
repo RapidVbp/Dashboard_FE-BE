@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.helpers import cover
 from app.audit.models import AuditAction, AuditLog
 from app.authentication.enums import UserRole
 from app.authentication.schema import UserResponse
@@ -230,22 +231,25 @@ def test_comparison_math(client, as_user, world, db_session):
     mid = T0 + timedelta(hours=6)
     _detection(db_session, d, mid)                                   # aedes/female
     _detection(db_session, d, mid, genus="Aedes")                    # case-normalised → aedes/female
-    _detection(db_session, d, mid, sex="")                           # aedes/unknown
+    _detection(db_session, d, mid, sex="")                           # sex blank → not sure
+    _detection(db_session, d, mid, genus="mixed")                    # genus mixed → not sure
     _detection(db_session, d, T0, genus="culex", sex="male")         # start boundary, included
-    _detection(db_session, d, T1 - timedelta(seconds=1), genus="unknownus", sex="male")  # → other/male
+    _detection(db_session, d, T1 - timedelta(seconds=1), genus="unknownus", sex="male")  # → not sure
     _detection(db_session, d, T1)                                    # end boundary, excluded (half-open)
-    _detection(db_session, d, mid, reading=False)                    # no reading row → other/unknown
+    _detection(db_session, d, mid, reading=False)                    # no reading row → not sure
     _detection(db_session, d, mid, is_test=True)                     # test mode, excluded
     _detection(db_session, d, T0 - timedelta(seconds=1))             # before period, excluded
     _detection(db_session, d, T1 + timedelta(seconds=1))             # after period, excluded
     _detection(db_session, world["d2"], mid)                         # other device, excluded
-    db_session.add(SensorDeviceReading(device_id=d.id, timestamp=mid))
+    cover(db_session, d, T0, T1)
     db_session.commit()
 
     as_user(world["user"])
     assert client.post("/trap-counts", json=_body(d, [
         {"genus": "aedes", "sex": "female", "count": 3},
         {"genus": "anopheles", "sex": "female", "count": 1},
+        {"genus": "other", "sex": "female", "count": 2},             # staff-only, never compared
+        {"genus": "culex", "sex": "unknown", "count": 1},            # staff-only, never compared
     ])).status_code == 201
 
     [col] = client.get("/trap-counts").json()
@@ -256,14 +260,13 @@ def test_comparison_math(client, as_user, world, db_session):
         ("aedes", "female"): (3, 2, -1),
     }
     assert (col["manual_total"], col["ai_total"], col["difference"]) == (4, 2, -2)
-    assert col["ai_not_counted"] == [
-        {"genus": "aedes", "sex": "unknown", "ai": 1},
-        {"genus": "culex", "sex": "male", "ai": 1},
-        {"genus": "other", "sex": "male", "ai": 1},
-        {"genus": "other", "sex": "unknown", "ai": 1},
-    ]
+    assert col["ai_not_counted"] == [{"genus": "culex", "sex": "male", "ai": 1}]
+    assert col["ai_not_sure"] == 4
+    assert col["staff_only"] == [{"genus": "culex", "sex": "unknown", "manual": 1},
+                                 {"genus": "other", "sex": "female", "manual": 2}]
     assert col["device_reporting"] is True
-    assert len(col["entries"]) == 2
+    assert col["longest_gap_minutes"] == 20
+    assert len(col["entries"]) == 4
 
 
 def test_device_not_reporting_flag(client, as_user, world, db_session):
@@ -278,3 +281,21 @@ def test_device_not_reporting_flag(client, as_user, world, db_session):
     assert col["device_reporting"] is False
     assert (col["manual_total"], col["ai_total"], col["difference"]) == (5, 0, -5)
     assert col["ai_not_counted"] == []
+
+
+def test_trap_partly_offline_is_not_compared(client, as_user, world, db_session):
+    d = world["d1"]
+    cover(db_session, d, T0, T0 + timedelta(hours=10))               # then 14 h of silence
+    db_session.commit()
+    _seed(client, as_user, world["user"], d)
+    [col] = client.get("/trap-counts").json()
+    assert col["device_reporting"] is False
+    assert col["longest_gap_minutes"] == 14 * 60 + 20
+
+
+def test_longest_gap_edges():
+    from app.trap_counts.routes import longest_gap
+    s, e = T0, T0 + timedelta(hours=1)
+    assert longest_gap([], s, e) is None
+    assert longest_gap([s + timedelta(minutes=50)], s, e) == timedelta(minutes=50)  # gap from the start
+    assert longest_gap([s, s + timedelta(minutes=5)], s, e) == timedelta(minutes=55)  # gap to the end

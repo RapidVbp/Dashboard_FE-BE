@@ -1,12 +1,14 @@
 """GET /reports/surveillance — section math from seeded rows, previous-period
 comparison (incl. zero previous), test-mode excluded, scope, guest rejection,
 alert de-duplication, empty period."""
+import re
 from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.helpers import cover
 from app.authentication.enums import UserRole
 from app.authentication.schema import UserResponse
 from app.core.database import get_db
@@ -302,7 +304,7 @@ def test_alerts_deduplicated_per_group(client, as_user, world, make_notification
 
 def test_manual_vs_ai(client, as_user, world, db_session):
     d1 = world["d1"]
-    _reading(db_session, d1, IN)
+    cover(db_session, d1, datetime(2026, 3, 6), datetime(2026, 3, 10))
     _event(db_session, d1, IN, genus="aedes", sex="female")
     _event(db_session, d1, IN, genus="aedes", sex="female")
     db_session.add(ManualTrapCount(device_id=d1.id, period_start=datetime(2026, 3, 6),
@@ -346,6 +348,14 @@ def test_device_created_after_period_excluded(client, as_user, world, make_devic
     body = _get(client)
     assert body["summary"]["devices_total"] == 2
     assert "New trap" not in [d["name"] for d in body["data_quality"]["no_readings"]]
+
+
+def test_device_registered_later_but_reporting_counts(client, as_user, world, db_session, make_device):
+    late = make_device(world["c1"], name="Imported trap", created_at=datetime(2026, 3, 12))
+    _reading(db_session, late, IN, external_temperature=20.0)  # older data imported after registration
+    as_user(world["user"])
+    s = _get(client)["summary"]
+    assert (s["devices_reporting"], s["devices_total"]) == (1, 3)
 
 
 def test_test_mode_only_device_is_not_reporting(client, as_user, world, db_session):
@@ -405,6 +415,10 @@ def _texts(report):
     for block in report_blocks(report):
         if block[0] == "table":
             out += list(block[1]) + [c for row in block[2] for c in row]
+        elif block[0] in ("kv", "kpis"):
+            out += [c for row in block[1] for c in row]
+        elif block[0] == "chart":
+            out.append(block[1])
         else:
             out.append(block[1])
     return out
@@ -586,13 +600,14 @@ def test_renderer_is_pure_and_distinguishes_null_from_zero():
     daily = table("Day")
     assert [r[2] for r in daily] == ["0", DASH]          # measured 0 vs not measured
     env = {r[0]: r[1:] for r in table("Measure")}
-    assert env["Temperature (C)"] == ["1", "0", "0", "0"]    # a real 0 C reading
+    assert env["Temperature (°C)"] == ["1", "0", "0", "0"]    # a real 0 C reading
     assert env["Humidity (%)"] == ["0", DASH, DASH, DASH]    # nothing measured
     silence = table("Device")[0]
     assert silence[1] == "2" and silence[2] == DASH          # longest silence not measured
     joined = " ".join(_texts(report))
     assert "still in progress" in joined                     # incomplete period caveat
-    assert "No comparison" in joined and "0%" not in joined   # change is None: no fake 0%
+    assert "No comparison" in joined                          # change is None: no fake 0%
+    assert not re.search(r"(?<![\d.])[+-]?0(\.0)?%", joined)  # "100%" share is fine
     # Pure: no DB, same bytes-worthy output twice.
     assert report_blocks(report) == blocks
     assert len(render_report_pdf(report)) > 2000

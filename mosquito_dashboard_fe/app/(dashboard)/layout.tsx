@@ -32,7 +32,7 @@ const ROUTE_ROLES: { prefix: string; allow: Role[] }[] = [
 ]
 
 // Guests may only browse the public read-only pages: Dashboard, Devices
-// (viewing, never add/edit) and Historical Data. Everything else redirects
+// (viewing, never add/edit) and the Historical Data page's mosquito tab. Everything else redirects
 // home. This list decides which pages guests can open: some backend endpoints
 // also answer guests, scoped to public clusters (e.g. GET /dashboard, /devices,
 // /dashboard/sites), even though their page is members-only here.

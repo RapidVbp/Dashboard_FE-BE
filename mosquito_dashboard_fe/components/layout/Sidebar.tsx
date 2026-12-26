@@ -7,16 +7,16 @@ import Image from 'next/image'
 import profile from '../../public/images/profile.png'
 import {
   Activity, House, Map, ChartNoAxesCombined, Satellite,
-  UserRoundPlus, ShieldUser, ChevronDown, ChevronRight,
+  UserRoundPlus, ChevronDown, ChevronRight,
   Columns3, EllipsisVertical, FileBarChart, Gauge, KeyRound, LogIn, LogOut, MessageSquare, Settings, User, X
 } from 'lucide-react'
 import Link from 'next/link'
 import { useCurrentUser } from '@/hooks/authentication'
 import { useRole } from '@/hooks/useRole'
-import { useAuthStore } from '@/store/authStore'
 import { useUiStore } from '@/store/uiStore'
 import { useRouter } from 'next/navigation'
 import { flushSync } from 'react-dom'
+import LogoutModal from '@/components/auth/LogoutModal'
 import FeedbackButton from '@/components/feedback/FeedbackButton'
 
 interface SubItem {
@@ -36,7 +36,7 @@ interface NavItem {
   guest?: boolean;
 }
 
-const navItems: NavItem[] = [
+export const navItems: NavItem[] = [
   {
     label: 'Home',
     icon: <House size={19} />,
@@ -55,8 +55,8 @@ const navItems: NavItem[] = [
     guest: true,
     subItems: [
       { label: 'Historical Data', href: '/historical-data' },
-      { label: 'Sensor Data', href: '/sensor-data' },
       { label: 'Data Quality', href: '/data-quality', roles: ['SUPER_ADMIN', 'ADMIN'] },
+      { label: 'Import Data', href: '/imports', roles: ['SUPER_ADMIN', 'ADMIN'] },
     ],
   },
   {
@@ -93,18 +93,8 @@ const navItems: NavItem[] = [
     roles: ['SUPER_ADMIN', 'ADMIN'],
     subItems: [
       { label: 'Users', href: '/users' },
-      { label: 'Import Data', href: '/imports' },
       { label: 'Device Clusters', href: '/device-clusters', roles: ['SUPER_ADMIN'] },
     ],
-  },
-  {
-    label: 'Approvals',
-    icon: <ShieldUser size={19} />,
-    href: '/approvals',
-    roles: ['SUPER_ADMIN'],
-    subItems: [
-      { label: 'Researchers', href: '/approval/research' },
-    ]
   },
   {
     // Grouped so operational-observability pages don't each cost a sidebar
@@ -146,6 +136,14 @@ const navItems: NavItem[] = [
   },
 ]
 
+type AnyRole = ReturnType<typeof useRole>['role']
+
+// Shared with the navbar search so it never offers a page the user can't open.
+export function canSee(item: { roles?: NavItem['roles']; guest?: boolean }, role: AnyRole, isGuest: boolean) {
+  if (isGuest) return item.guest === true
+  return !item.roles || (role !== undefined && role !== 'GUEST' && item.roles.includes(role))
+}
+
 function Sidebar() {
   const pathname = usePathname()
   const router = useRouter()
@@ -154,11 +152,7 @@ function Sidebar() {
   // Guests see only the explicitly guest-enabled items. Authenticated users
   // see an item if it has no role restriction or includes their role; until
   // the role is known, restricted items stay hidden (avoids a flash).
-  const visibleNavItems = navItems.filter((item) => {
-    if (isGuest) return item.guest === true
-    return !item.roles || (role !== undefined && role !== 'GUEST' && item.roles.includes(role))
-  })
-  const logoutAction = useAuthStore((state) => state.logout)
+  const visibleNavItems = navItems.filter((item) => canSee(item, role, isGuest))
   const isSidebarOpen = useUiStore((state) => state.isSidebarOpen)
   const closeSidebar = useUiStore((state) => state.closeSidebar)
   const [openDropdown, setOpenDropdown] = React.useState<string | null>(null)
@@ -189,10 +183,10 @@ function Sidebar() {
     setOpenDropdown(openDropdown === label ? null : label)
   }
 
+  const [confirmLogout, setConfirmLogout] = React.useState(false)
   const handleLogout = () => {
-    closeSidebar()
-    logoutAction()
-    router.push('/login')
+    setIsAccountMenuOpen(false)
+    setConfirmLogout(true)
   }
 
   React.useEffect(() => {
@@ -236,7 +230,7 @@ function Sidebar() {
     {/* Closed on mobile: invisible, so Tab and screen readers skip it. Visibility
         transitions only on close (stays visible while sliding out); on open it
         flips at once, or focus() into the drawer is ignored. */}
-    <div className={`w-[250px] h-dvh fixed top-0 left-0 z-50 font-raleway flex flex-col shadow-2xl overflow-hidden [--focus-ring:#fff] [--focus-offset:-2px]
+    <div className={`w-[250px] h-dvh fixed top-0 left-0 z-50 font-raleway flex flex-col shadow-2xl overflow-hidden lg:top-16 lg:h-[calc(100dvh-4rem)] [--focus-ring:#fff] [--focus-offset:-2px]
       duration-300 ease-in-out lg:translate-x-0
       ${isSidebarOpen ? 'translate-x-0 transition-[translate]' : '-translate-x-full max-lg:invisible transition-[translate,visibility]'}`}
       onKeyDown={(e) => { if (e.key === 'Escape' && isSidebarOpen) dismissDrawer() }}>
@@ -260,9 +254,12 @@ function Sidebar() {
       />
       <div className="relative z-10 flex flex-1 min-h-0 flex-col">
 
-        <div className='flex bg-primary/30 flex-row items-center px-7 gap-3 py-5'>
+        <div className='flex bg-primary/30 flex-row items-center px-7 gap-3 py-5 lg:hidden'>
             <Image src={logo} alt='' className='invert brightness-0 h-auto' width={30} height={24} />
-            <Image src={name} alt='RAPiD-VBP' className='invert brightness-0 h-auto' width={120} height={17} />
+            <span className='flex flex-col gap-1'>
+              <Image src={name} alt='RAPiD-VBP' className='invert brightness-0 h-auto' width={120} height={17} />
+              <span className='text-[10px] leading-none text-white/80 whitespace-nowrap'>Public Health Intelligence</span>
+            </span>
             <button
               ref={closeMenuRef}
               onClick={dismissDrawer}
@@ -323,7 +320,7 @@ function Sidebar() {
                     if (isGuest) return false
                     return role !== undefined && role !== 'GUEST' && sub.roles.includes(role)
                   }).map((sub) => {
-                    const isSubActive = pathname === sub.href
+                    const isSubActive = pathname === sub.href || pathname.startsWith(`${sub.href}/`)
                     return (
                       <Link
                         key={sub.label}
@@ -447,6 +444,8 @@ function Sidebar() {
             )}
           </div>
         </div>
+
+        <LogoutModal open={confirmLogout} onClose={() => setConfirmLogout(false)} />
 
         <button 
           ref={accountButtonRef}

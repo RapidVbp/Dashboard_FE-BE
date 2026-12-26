@@ -4,103 +4,121 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Data API Reference — Mosquito Surveillance Dashboard</title>
+<title>Data API Reference — RAPiD-VBP Mosquito Surveillance</title>
 <link rel="icon" href="/images/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- Hand-written. Backend test tests/test_public_api.py::TestDocsMatchApi fails
+     when a column or query parameter of /api/v1 is missing from this page.
+     Request samples are generated per language from each section's data-sample. -->
 <style>
   :root {
-    --blue-dark: #1a4a80;
-    --blue: #1565C0;
-    --blue-light: #2196F3;
-    --ink: #1f2937;
-    --muted: #6b7280;
-    --border: #e5e7eb;
-    --bg-soft: #f8fafc;
-    --code-bg: #0f172a;
+    --blue-dark: #1a4a80; --blue: #1565C0; --blue-light: #2196F3;
+    --ink: #1f2937; --muted: #6b7280; --border: #e5e7eb; --soft: #f8fafc;
+    --code-bg: #0f172a; --code-head: #1e293b; --green: #15803d; --green-bg: #dcfce7;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    font-family: 'Raleway', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    color: var(--ink);
-    background: #ffffff;
-    line-height: 1.65;
-  }
-  header {
-    background: linear-gradient(135deg, var(--blue-dark) 0%, var(--blue) 50%, var(--blue-light) 100%);
-    color: #fff;
-    padding: 40px 24px 36px;
-  }
-  .header-inner { max-width: 900px; margin: 0 auto; }
-  .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
-  .brand img { height: 30px; width: auto; filter: brightness(0) invert(1); }
-  header h1 { margin: 0 0 6px; font-size: 1.7rem; font-weight: 700; }
-  header p { margin: 0; opacity: .85; font-size: .95rem; max-width: 640px; }
-  .badge {
-    display: inline-block; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35);
-    border-radius: 999px; padding: 2px 12px; font-size: .75rem; font-weight: 600;
-    vertical-align: middle; margin-left: 10px; letter-spacing: .04em;
-  }
   html { scroll-behavior: smooth; }
-  .layout { max-width: 1200px; margin: 0 auto; display: flex; align-items: flex-start; gap: 40px; padding: 0 24px; }
-  .sidebar {
-    position: sticky; top: 0; width: 210px; flex-shrink: 0;
-    max-height: 100vh; overflow-y: auto; padding: 32px 0 40px;
-  }
-  .sidebar strong {
-    display: block; margin-bottom: 10px; font-size: .72rem;
-    text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
-  }
-  .sidebar a {
-    display: block; color: var(--muted); text-decoration: none; font-size: .88rem;
-    padding: 6px 12px; border-left: 3px solid transparent; transition: color .15s, border-color .15s;
-  }
+  body { margin: 0; font-family: 'Raleway', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         color: var(--ink); background: #fff; line-height: 1.65; }
+
+  /* Banner: the mosquito photo under a brand-blue layer. */
+  header { position: relative; color: #fff; padding: 44px 28px 36px; overflow: hidden;
+           background: #0d3b73 url('/images/loginimage.png') center 42% / cover no-repeat; }
+  header::before { content: ""; position: absolute; inset: 0;
+                   background: linear-gradient(115deg, rgba(13,59,115,.96) 0%, rgba(21,101,192,.88) 45%, rgba(33,150,243,.62) 100%); }
+  .header-inner { position: relative; max-width: 1400px; margin: 0 auto; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .brand img { height: 28px; width: auto; filter: brightness(0) invert(1); }
+  header h1 { margin: 0 0 6px; font-size: 1.9rem; font-weight: 700; }
+  header p { margin: 0; opacity: .92; font-size: .97rem; max-width: 680px; }
+  .badge { display: inline-block; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35);
+           border-radius: 999px; padding: 2px 12px; font-size: .72rem; font-weight: 600;
+           vertical-align: middle; margin-left: 10px; letter-spacing: .04em; }
+  .facts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+  .fact { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); border-radius: 10px;
+          padding: 8px 14px; font-size: .8rem; backdrop-filter: blur(4px); }
+  .fact b { display: block; font-size: .66rem; text-transform: uppercase; letter-spacing: .07em; opacity: .8; font-weight: 600; }
+  .fact code { background: rgba(0,0,0,.25); color: #fff; }
+
+  .layout { max-width: 1400px; margin: 0 auto; display: flex; align-items: flex-start; gap: 36px; padding: 0 28px; }
+  .sidebar { position: sticky; top: 0; width: 200px; flex-shrink: 0; max-height: 100vh; overflow-y: auto; padding: 28px 0 40px; }
+  .sidebar strong { display: block; margin: 18px 0 6px; font-size: .66rem; text-transform: uppercase;
+                    letter-spacing: .08em; color: var(--muted); }
+  .sidebar strong:first-child { margin-top: 0; }
+  .sidebar a { display: block; color: var(--muted); text-decoration: none; font-size: .86rem;
+               padding: 5px 12px; border-left: 3px solid transparent; transition: color .15s, border-color .15s; }
   .sidebar a:hover { color: var(--blue); }
-  .sidebar a.active { color: var(--blue); border-left-color: var(--blue); font-weight: 600; background: var(--bg-soft); }
-  main { flex: 1; min-width: 0; max-width: 900px; padding: 32px 0 80px; }
-  h2 {
-    font-size: 1.25rem; font-weight: 700; margin: 48px 0 12px;
-    padding-top: 18px; border-top: 1px solid var(--border); scroll-margin-top: 16px;
-  }
-  main h2:first-of-type { margin-top: 24px; }
-  h3 { font-size: 1rem; font-weight: 600; margin: 28px 0 8px; }
-  p, li { font-size: .95rem; }
-  code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: .85em; background: #eef2f7; border-radius: 5px; padding: 1px 6px;
-  }
-  pre {
-    background: var(--code-bg); color: #e2e8f0; border-radius: 10px;
-    padding: 16px 18px; overflow-x: auto; font-size: .82rem; line-height: 1.6;
-  }
+  .sidebar a.active { color: var(--blue); border-left-color: var(--blue); font-weight: 600; background: var(--soft); }
+
+  main { flex: 1; min-width: 0; padding: 0 0 80px; }
+  /* Language bar: sticks to the top so every sample follows one choice. */
+  .langbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+             background: rgba(255,255,255,.94); backdrop-filter: blur(6px); border-bottom: 1px solid var(--border);
+             padding: 10px 0; margin-bottom: 8px; }
+  .langbar span { font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-right: 8px; }
+  .langbar button { border: 1px solid var(--border); background: #fff; color: #374151; border-radius: 8px;
+                    font: 600 .8rem 'Raleway', sans-serif; padding: 5px 12px; cursor: pointer; }
+  .langbar button:hover { border-color: var(--blue); color: var(--blue); }
+  .langbar button.on { background: var(--code-bg); border-color: var(--code-bg); color: #fff; }
+
+  /* Each section: prose on the left, samples on the right. */
+  section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px;
+            padding: 34px 0; border-top: 1px solid var(--border); scroll-margin-top: 56px; }
+  section:first-of-type { border-top: 0; }
+  section.full { grid-template-columns: minmax(0, 1fr); }
+  .samples { position: sticky; top: 64px; align-self: start; display: flex; flex-direction: column; gap: 14px; }
+  h2 { font-size: 1.3rem; font-weight: 700; margin: 0 0 10px; }
+  h3 { font-size: .98rem; font-weight: 700; margin: 22px 0 8px; }
+  p, li { font-size: .93rem; }
+  a { color: var(--blue); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .84em;
+         background: #eef2f7; border-radius: 5px; padding: 1px 6px; }
+
+  .panel { background: var(--code-bg); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--code-head);
+                color: #cbd5e1; font-size: .74rem; font-weight: 700; letter-spacing: .03em; padding: 8px 12px; }
+  .panel-head .status { font-family: ui-monospace, Menlo, monospace; padding: 1px 8px; border-radius: 999px; font-size: .7rem; }
+  .ok { background: rgba(34,197,94,.18); color: #86efac; }
+  .bad { background: rgba(248,113,113,.18); color: #fca5a5; }
+  .copy { background: rgba(255,255,255,.08); color: #cbd5e1; border: 1px solid rgba(255,255,255,.18); border-radius: 6px;
+          font: 600 .68rem 'Raleway', sans-serif; padding: 3px 10px; cursor: pointer; }
+  .copy:hover { background: rgba(255,255,255,.18); color: #fff; }
+  pre { color: #e2e8f0; margin: 0; padding: 14px 16px; overflow-x: auto; font-size: .78rem; line-height: 1.6; max-height: 520px; }
   pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
-  table { border-collapse: collapse; width: 100%; margin: 14px 0; font-size: .88rem; }
-  th, td { border: 1px solid var(--border); padding: 9px 12px; text-align: left; vertical-align: top; }
-  th { background: var(--bg-soft); font-weight: 600; }
-  td code { white-space: nowrap; }
-  .method {
-    display: inline-block; font-weight: 700; font-size: .72rem; letter-spacing: .05em;
-    background: #dcfce7; color: #15803d; border-radius: 5px; padding: 2px 8px; margin-right: 8px;
-  }
-  .endpoint {
-    background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px;
-    padding: 12px 16px; margin: 20px 0 10px; font-family: ui-monospace, Menlo, monospace; font-size: .9rem;
-  }
-  .note {
-    background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px;
-    padding: 12px 16px; font-size: .88rem; margin: 16px 0;
-  }
-  .base-url { color: #7dd3fc; }
+  .fallback { color: #94a3b8; font-size: .72rem; padding: 8px 16px 0; }
+  .lang-alt { display: none; }
+  .lang-alt.on { display: block; }
+
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: .84rem; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-weight: 700; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: #374151; }
+  td.type { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: .75rem; white-space: nowrap; }
+
+  .endpoint { display: flex; align-items: center; gap: 10px; background: var(--soft); border: 1px solid var(--border);
+              border-radius: 10px; padding: 10px 14px; margin: 4px 0 12px; font-family: ui-monospace, Menlo, monospace; font-size: .88rem; }
+  .method { font-weight: 700; font-size: .7rem; letter-spacing: .05em; background: var(--green-bg); color: var(--green);
+            border-radius: 5px; padding: 2px 8px; }
+  .note, .tip { border-radius: 10px; padding: 12px 16px; font-size: .87rem; margin: 14px 0; }
+  .note { background: #eff6ff; border: 1px solid #bfdbfe; }
+  .tip  { background: #f0fdf4; border: 1px solid #bbf7d0; }
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps > li { counter-increment: s; position: relative; padding-left: 38px; margin: 0 0 14px; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 25px; height: 25px; border-radius: 50%;
+                        background: var(--blue); color: #fff; font-weight: 700; font-size: .78rem; display: grid; place-items: center; }
+
   footer { border-top: 1px solid var(--border); color: var(--muted); font-size: .8rem; padding: 24px; text-align: center; }
-  @media (max-width: 800px) {
+  @media (max-width: 1150px) {
+    section { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .samples { position: static; }
+  }
+  @media (max-width: 820px) {
     header { padding: 28px 18px; }
     .layout { flex-direction: column; gap: 0; padding: 0 18px; }
-    /* Sidebar degrades to the top-of-page contents block on small screens. */
-    .sidebar { position: static; width: 100%; max-height: none; padding: 24px 0 0; }
-    .sidebar a { display: inline-block; border-left: none; padding: 3px 10px 3px 0; }
+    .sidebar { position: static; width: 100%; max-height: none; padding: 20px 0 0; }
+    .sidebar a { display: inline-block; border-left: 0; padding: 3px 10px 3px 0; }
     .sidebar a.active { background: none; }
-    main { padding: 8px 0 60px; }
+    .langbar { flex-wrap: wrap; justify-content: flex-start; }
   }
 </style>
 </head>
@@ -109,12 +127,19 @@
 <header>
   <div class="header-inner">
     <div class="brand">
-      <img src="/images/logo.png" alt="Logo">
-      <img src="/images/name.png" alt="Mosquito Surveillance Dashboard" style="height:16px">
+      <img src="/images/logo.png" alt="">
+      <img src="/images/name.png" alt="RAPiD-VBP" style="height:16px">
     </div>
     <h1>Data API Reference <span class="badge">v1</span></h1>
-    <p>Read-only HTTP API for researchers and external consumers of mosquito surveillance data:
-       sensor readings, mosquito detections, devices and clusters.</p>
+    <p>Read-only HTTP API for researchers and partner systems: sensor readings, mosquito detections,
+       devices and clusters from the RAPiD-VBP trap network.</p>
+    <div class="facts">
+      <div class="fact"><b>Base URL</b><span class="base-url">https://your-api-host</span></div>
+      <div class="fact"><b>Auth</b><code>X-API-Key</code> header</div>
+      <div class="fact"><b>Format</b>JSON · CSV · JSONL</div>
+      <div class="fact"><b>Times</b>UTC, ISO-8601</div>
+      <div class="fact"><b>Limits</b>120 req/min · 5 exports/min</div>
+    </div>
   </div>
 </header>
 
@@ -122,228 +147,809 @@
 
 <aside class="sidebar">
   <nav>
-    <strong>Contents</strong>
+    <strong>Get started</strong>
+    <a href="#quickstart">Quickstart</a>
     <a href="#auth">Authentication</a>
-    <a href="#scope">Data scope</a>
-    <a href="#endpoints">Endpoints</a>
-    <a href="#parameters">Parameters</a>
+    <a href="#scope">What a key can see</a>
+    <strong>Using the data</strong>
+    <a href="#sync">Keeping a copy in sync</a>
+    <a href="#counting">Counting mosquitoes</a>
     <a href="#pagination">Pagination</a>
+    <a href="#parameters">Filters &amp; parameters</a>
+    <strong>Endpoints</strong>
     <a href="#sensor-readings">Sensor readings</a>
     <a href="#mosquito-events">Mosquito events</a>
     <a href="#devices">Devices</a>
     <a href="#clusters">Clusters</a>
     <a href="#export">Export</a>
-    <a href="#rate-limits">Rate limits</a>
+    <strong>Reference</strong>
     <a href="#errors">Errors</a>
-    <a href="#versioning">Versioning</a>
+    <a href="#rate-limits">Rate limits</a>
+    <a href="#security">Security checklist</a>
+    <a href="#changelog">Changelog &amp; versioning</a>
   </nav>
 </aside>
 
 <main>
 
-<p>All requests use the base URL:</p>
-<pre><code><span class="base-url">https://your-api-host</span></code></pre>
-
-<h2 id="auth">Authentication</h2>
-<p>Create an API key in the dashboard under <strong>API&nbsp;Access</strong> (any signed-in, approved
-account). The raw key (<code>mk_…</code>) is shown <strong>once</strong> at creation — store it
-securely; only a hash is kept server-side. Send it on every request in the
-<code>X-API-Key</code> header:</p>
-<pre><code>curl -H "X-API-Key: mk_your_key_here" \
-  "<span class="base-url">https://your-api-host</span>/api/v1/devices"</code></pre>
-<div class="note">
-  Keep your key out of shared notebooks, repositories and URLs. If a key leaks, revoke it in the
-  dashboard — revocation takes effect on the next request.
+<div class="langbar" role="toolbar" aria-label="Code sample language">
+  <span>Language</span>
+  <button data-lang="curl">cURL</button>
+  <button data-lang="python">Python</button>
+  <button data-lang="javascript">JavaScript</button>
+  <button data-lang="r">R</button>
+  <button data-lang="go">Go</button>
+  <button data-lang="php">PHP</button>
 </div>
 
-<h2 id="scope">Data scope</h2>
-<p>A key reads exactly the data its owner can see in the dashboard:</p>
-<table>
-  <tr><th>Owner role</th><th>Key's data scope</th></tr>
-  <tr><td>Super admin</td><td>All clusters</td></tr>
-  <tr><td>Cluster admin / user</td><td>Their cluster + public clusters</td></tr>
-</table>
-<p>Scope is evaluated live per request — revoking the key, deactivating the owner, or changing
-their cluster takes effect immediately. Requesting a <code>cluster_id</code> outside your scope is
-not an error: it simply yields no rows.</p>
-
-<h2 id="endpoints">Endpoints</h2>
-<table>
-  <tr><th>Endpoint</th><th>Data</th><th>Pagination</th></tr>
-  <tr><td><code>GET /api/v1/sensor-readings</code></td><td>Environmental sensor readings with device context</td><td>Cursor</td></tr>
-  <tr><td><code>GET /api/v1/mosquito-events</code></td><td>Mosquito detections incl. species / genus / sex / age</td><td>Cursor</td></tr>
-  <tr><td><code>GET /api/v1/devices</code></td><td>Device metadata &amp; location</td><td>Page</td></tr>
-  <tr><td><code>GET /api/v1/clusters</code></td><td>Clusters visible to your key</td><td>Page</td></tr>
-  <tr><td><code>GET /api/v1/export</code></td><td>Full filtered dataset as CSV / JSONL stream</td><td>— (streams)</td></tr>
-</table>
-
-<h2 id="parameters">Common parameters</h2>
-<table>
-  <tr><th>Parameter</th><th>Applies to</th><th>Description</th></tr>
-  <tr><td><code>device_uuid</code></td><td>readings, events, export</td><td>Repeatable: <code>?device_uuid=A&amp;device_uuid=B</code></td></tr>
-  <tr><td><code>cluster_id</code></td><td>all</td><td>Repeatable; intersected with your scope (out-of-scope ids yield nothing)</td></tr>
-  <tr><td><code>region</code></td><td>all</td><td>Repeatable region name filter</td></tr>
-  <tr><td><code>start_date</code> / <code>end_date</code></td><td>readings, events, export</td><td>Inclusive UTC bounds, ISO-8601, e.g. <code>2026-01-31T00:00:00</code></td></tr>
-  <tr><td><code>fields</code></td><td>all</td><td>Comma-separated column subset, e.g. <code>fields=timestamp,species</code></td></tr>
-  <tr><td><code>order</code></td><td>readings, events</td><td><code>asc</code> or <code>desc</code> by timestamp (default <code>desc</code>)</td></tr>
-  <tr><td><code>limit</code></td><td>readings, events</td><td>Rows per page, 1–500 (default 100)</td></tr>
-  <tr><td><code>cursor</code></td><td>readings, events</td><td>Opaque <code>next_cursor</code> from the previous page</td></tr>
-  <tr><td><code>page</code>, <code>page_size</code></td><td>devices, clusters</td><td>Standard page pagination, <code>page_size</code> ≤ 500</td></tr>
-  <tr><td><code>sort</code></td><td>devices</td><td><code>created_at</code>, <code>name</code>, <code>last_activity</code>, <code>total_mosquito_count</code></td></tr>
-  <tr><td><code>species</code>, <code>genus</code></td><td>events, export</td><td>Case-insensitive substring match</td></tr>
-  <tr><td><code>sex</code>, <code>age_group</code></td><td>events, export</td><td>Exact match</td></tr>
-  <tr><td><code>search</code></td><td>devices</td><td>Matches name, UUID, region, community</td></tr>
-</table>
-<p>All timestamps in responses are UTC with an explicit <code>Z</code> suffix.</p>
-
-<h2 id="pagination">Pagination</h2>
-<h3>Cursor endpoints (sensor-readings, mosquito-events)</h3>
-<pre><code>{ "items": [ … ], "next_cursor": "MjAyNi0wMy0wMVQwMDowNTowMHwxMg==" }</code></pre>
-<p>Pass <code>next_cursor</code> back as <code>cursor=</code> to fetch the next page;
-<code>null</code> means you have everything. Cursors are stable under concurrent inserts —
-you will never see a row twice or skip one while walking.</p>
-<h3>Page endpoints (devices, clusters)</h3>
-<pre><code>{ "items": [ … ], "total": 42, "page": 1, "page_size": 100, "total_pages": 1 }</code></pre>
-
-<h2 id="sensor-readings">Sensor readings</h2>
-<div class="endpoint"><span class="method">GET</span>/api/v1/sensor-readings</div>
-<p>Columns: <code>id</code>, <code>timestamp</code>, <code>device_uuid</code>, <code>device_name</code>,
-<code>region</code>, <code>community</code>, <code>cluster_id</code>, <code>external_temperature</code>,
-<code>internal_temperature</code>, <code>external_humidity</code>, <code>internal_humidity</code>,
-<code>external_pressure</code>, <code>internal_pressure</code>, <code>external_light</code>,
-<code>battery_voltage</code>, <code>trap_status</code>.</p>
-<p>A month of readings for two devices, temperature only, oldest first:</p>
-<pre><code>curl -H "X-API-Key: $KEY" \
-  "<span class="base-url">https://your-api-host</span>/api/v1/sensor-readings?device_uuid=AI4PEP_1&amp;device_uuid=AI4PEP_2&amp;start_date=2026-06-01T00:00:00&amp;end_date=2026-07-01T00:00:00&amp;fields=timestamp,device_uuid,external_temperature&amp;order=asc&amp;limit=500"</code></pre>
-<p>Example response:</p>
-<pre><code>{
+<!-- ───────────────────────────── Quickstart ───────────────────────────── -->
+<section id="quickstart">
+  <div>
+    <h2>Quickstart</h2>
+    <ol class="steps">
+      <li><strong>Get a key.</strong> Sign in to the dashboard, open <strong>API&nbsp;Access</strong> and choose
+        <strong>Create API Key</strong>. Copy the key (<code>mk_…</code>) straight away: it is shown once.</li>
+      <li><strong>Store it as an environment variable</strong>, e.g. <code>RAPID_API_KEY</code>. Every sample on
+        this page reads it from there.</li>
+      <li><strong>Make a request</strong> with the key in the <code>X-API-Key</code> header. The sample on the
+        right lists your devices; pick your language at the top.</li>
+      <li><strong>Pull the data you need</strong> from <a href="#sensor-readings">sensor readings</a>,
+        <a href="#mosquito-events">mosquito events</a> or a full <a href="#export">export</a>. If you pull on a
+        schedule, read <a href="#sync">Keeping a copy in sync</a> first.</li>
+    </ol>
+    <p>Every sample checks the response and, on an error, prints the API's <code>code</code>,
+    <code>message</code> and <code>hint</code> (see <a href="#errors">Errors</a>).</p>
+  </div>
+  <div class="samples">
+    <div class="panel" data-sample='{"path": "/api/v1/devices", "params": {"page_size": 20}}'></div>
+    <div class="panel"><div class="panel-head">Response <span class="status ok">200 OK</span></div><pre><code>{
   "items": [
     {
-      "timestamp": "2026-06-01T00:04:12Z",
-      "device_uuid": "AI4PEP_1",
-      "external_temperature": 29.4
+      "id": 8,
+      "name": "Ho Trap",
+      "region": "Volta Region",
+      "community": "Bankoe, Ho",
+      "latitude": 6.6008,
+      "longitude": 0.4713,
+      "cluster_id": 4,
+      "total_mosquito_count": 1284,
+      "last_activity": "2026-12-25T14:33:53Z",
+      …
     }
   ],
-  "next_cursor": "MjAyNi0wNi0wMVQwMDowNDoxMnw4MTM2"
-}</code></pre>
+  "total": 10, "page": 1, "page_size": 20, "total_pages": 1
+}</code></pre></div>
+  </div>
+</section>
 
-<h2 id="mosquito-events">Mosquito events</h2>
-<div class="endpoint"><span class="method">GET</span>/api/v1/mosquito-events</div>
-<p>One flat row per detection event, joined with its species detail. Columns:
-<code>id</code>, <code>timestamp</code>, <code>device_uuid</code>, <code>device_name</code>,
-<code>region</code>, <code>community</code>, <code>cluster_id</code>, <code>count</code>,
-<code>detection_timestamp</code>, <code>species</code>, <code>genus</code>,
-<code>age_group</code>, <code>sex</code>.</p>
-<p>Female Aedes detections:</p>
-<pre><code>curl -H "X-API-Key: $KEY" \
-  "<span class="base-url">https://your-api-host</span>/api/v1/mosquito-events?genus=aedes&amp;sex=F"</code></pre>
+<!-- ─────────────────────────── Authentication ─────────────────────────── -->
+<section id="auth">
+  <div>
+    <h2>Authentication</h2>
+    <p>Every request needs an API key in the <code>X-API-Key</code> header. Keys never go in the URL or the
+    <code>Authorization</code> header.</p>
+    <table>
+      <tr><th>Key property</th><th>Details</th></tr>
+      <tr><td>Shown once</td><td>Only a hash is stored. A lost key can't be recovered: revoke it and create a new one.</td></tr>
+      <tr><td>Read-only</td><td>No endpoint changes data.</td></tr>
+      <tr><td>Expiry</td><td>New keys expire after 1 year unless you choose otherwise (30 days to never).</td></tr>
+      <tr><td>Cluster limit</td><td>Optional. A key can be limited to some of the clusters you can see. Use one key per partner system.</td></tr>
+      <tr><td>Revocation</td><td>Revoking a key, or deactivating its owner, takes effect on the next request.</td></tr>
+      <tr><td>Usage</td><td>The dashboard shows each key's last use and request count, and every data request is audited.</td></tr>
+    </table>
+    <p>Key problems return <code>401</code> with a code that says which problem it is:
+    <code>missing_api_key</code>, <code>malformed_api_key</code>, <code>invalid_api_key</code> or
+    <code>owner_not_authorized</code>.</p>
+  </div>
+  <div class="samples">
+    <div class="panel"><div class="panel-head">Request header</div><pre><code>X-API-Key: mk_your_key_here</code></pre></div>
+    <div class="panel"><div class="panel-head">Response <span class="status bad">401 Unauthorized</span></div><pre><code>{
+  "detail": "Invalid, revoked or expired API key",
+  "error": {
+    "status": 401,
+    "code": "invalid_api_key",
+    "message": "Invalid, revoked or expired API key",
+    "hint": "Check the key was copied whole. If it was revoked or expired, create a new one under API Access.",
+    "docs": "https://…/api-reference.html#auth",
+    "request_id": "3f9c0d6e2b7a41c8"
+  }
+}</code></pre></div>
+  </div>
+</section>
 
-<h2 id="devices">Devices</h2>
-<div class="endpoint"><span class="method">GET</span>/api/v1/devices</div>
-<p>Columns: <code>id</code>, <code>device_uuid</code>, <code>name</code>, <code>description</code>,
-<code>region</code>, <code>community</code>, <code>longitude</code>, <code>latitude</code>,
-<code>cluster_id</code>, <code>total_mosquito_count</code>, <code>last_activity</code>,
-<code>created_at</code>. Supports <code>search</code>, <code>sort</code> and <code>order</code>.</p>
+<!-- ─────────────────────────────── Scope ─────────────────────────────── -->
+<section id="scope" class="full">
+  <div>
+    <h2>What a key can see</h2>
+    <p>A key reads exactly what its owner can see in the dashboard, narrowed further by the key's cluster
+    limit if it has one. This is checked on every request, so a role or cluster change applies at once.</p>
+    <table>
+      <tr><th>Owner</th><th>Data a key can read</th></tr>
+      <tr><td>Super admin</td><td>All clusters</td></tr>
+      <tr><td>Cluster admin or user</td><td>Their own cluster and public clusters</td></tr>
+    </table>
+    <p>Asking for a <code>cluster_id</code> outside that scope is not an error: it returns no rows, and never
+    confirms whether the cluster exists.</p>
+  </div>
+</section>
 
-<h2 id="clusters">Clusters</h2>
-<div class="endpoint"><span class="method">GET</span>/api/v1/clusters</div>
-<p>Columns: <code>id</code>, <code>cluster_uuid</code>, <code>name</code>, <code>description</code>,
-<code>public</code>, <code>created_at</code>.</p>
-
-<h2 id="export">Export</h2>
-<div class="endpoint"><span class="method">GET</span>/api/v1/export</div>
-<table>
-  <tr><th>Parameter</th><th>Values</th></tr>
-  <tr><td><code>dataset</code></td><td><code>sensor-readings</code> | <code>mosquito-events</code> | <code>devices</code> (required)</td></tr>
-  <tr><td><code>format</code></td><td><code>csv</code> (default) | <code>jsonl</code> — one JSON object per line</td></tr>
-</table>
-<p>Accepts the same filters as the matching list endpoint; <code>fields=</code> trims columns.
-Rows stream oldest-first and the response is chunked, so arbitrarily large date ranges download
-in constant memory. CSV columns are in the fixed order listed per dataset above; empty cells are
-NULLs; text cells beginning with <code>= + - @</code> are prefixed with <code>'</code> to disarm
-spreadsheet formula injection.</p>
-<p>A full year of events as CSV:</p>
-<pre><code>curl -H "X-API-Key: $KEY" -o events_2026.csv \
-  "<span class="base-url">https://your-api-host</span>/api/v1/export?dataset=mosquito-events&amp;format=csv&amp;start_date=2026-01-01T00:00:00&amp;end_date=2027-01-01T00:00:00"</code></pre>
-<p>Python, walking every page of the list endpoint instead:</p>
-<pre><code>import requests
+<!-- ──────────────────────────────── Sync ──────────────────────────────── -->
+<section id="sync">
+  <div>
+    <h2>Keeping a copy in sync</h2>
+    <p>Traps store readings while offline and upload them later, sometimes days later, and admins can exclude
+    or correct a stored row. A pull that asks for "<code>timestamp</code> after my last pull" misses both.
+    Use <code>updated_since</code>: it matches rows that <em>arrived</em> or were <em>changed</em> at or after
+    the time you give.</p>
+    <ol class="steps">
+      <li><strong>Backfill once</strong> with <code>start_date</code>/<code>end_date</code> or an <a href="#export">export</a>.</li>
+      <li><strong>On each run</strong>, note the current UTC time before you start, request
+        <code>updated_since</code> = the time you noted on the previous run, and walk every page.</li>
+      <li><strong>Upsert by <code>id</code></strong>. Windows overlap slightly, so a row can come twice; keep the newer copy.</li>
+    </ol>
+    <p>Rows with no arrival time (CSV imports, and rows stored before arrival was recorded) match
+    <code>updated_since</code> only after an admin changes them, which is why step 1 is needed.</p>
+  </div>
+  <div class="samples">
+    <div class="panel">
+      <div class="panel-head">Incremental pull <button class="copy" type="button">Copy</button></div>
+      <div class="lang-alt" data-lang="python"><pre><code>import os, time, requests
+from datetime import datetime, timezone
 
 BASE = "<span class="base-url">https://your-api-host</span>"
-KEY  = "mk_..."
+HEADERS = {"X-API-Key": os.environ["RAPID_API_KEY"]}
 
-rows, cursor = [], None
-while True:
-    params = {"limit": 500, "order": "asc"}
-    if cursor:
-        params["cursor"] = cursor
-    r = requests.get(f"{BASE}/api/v1/sensor-readings", params=params,
-                     headers={"X-API-Key": KEY})
-    r.raise_for_status()
-    body = r.json()
-    rows += body["items"]
-    cursor = body["next_cursor"]
-    if cursor is None:
-        break</code></pre>
+def pull(dataset, since):
+    """Every row of `dataset` that arrived or changed at or after `since`."""
+    cursor = None
+    while True:
+        params = {"updated_since": since, "order": "asc", "limit": 500}
+        if cursor:
+            params["cursor"] = cursor
+        r = requests.get(f"{BASE}/api/v1/{dataset}", params=params,
+                         headers=HEADERS, timeout=60)
+        if r.status_code == 429:                      # slow down, then retry
+            time.sleep(int(r.headers.get("Retry-After", "5")))
+            continue
+        if not r.ok:
+            e = r.json()["error"]
+            raise RuntimeError(f'{e["code"]}: {e["message"]} ({e["hint"]})')
+        body = r.json()
+        yield from body["items"]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            return
 
-<h2 id="rate-limits">Rate limits</h2>
-<p>Limits are per account (the owner of the key — additional keys don't add budget):</p>
-<table>
-  <tr><th>Bucket</th><th>Limit</th></tr>
-  <tr><td>Query endpoints</td><td>120 requests/min</td></tr>
-  <tr><td>Export</td><td>5 exports/min, max 2 running at once</td></tr>
-</table>
-<p>Exceeding a limit returns <code>429</code> with a <code>Retry-After</code> header (seconds).</p>
+started = datetime.now(timezone.utc).isoformat()
+for row in pull("mosquito-events", since=load_last_sync()):   # your storage
+    upsert(row)                                                 # keyed on row["id"]
+save_last_sync(started)</code></pre></div>
+      <div class="lang-alt" data-lang="javascript"><pre><code>const BASE = "<span class="base-url">https://your-api-host</span>";
+const HEADERS = { "X-API-Key": process.env.RAPID_API_KEY };
+const sleep = (s) =&gt; new Promise((r) =&gt; setTimeout(r, s * 1000));
 
-<h2 id="errors">Errors</h2>
-<p>Errors are JSON: <code>{ "detail": "message" }</code>.</p>
-<table>
-  <tr><th>Status</th><th>Meaning</th></tr>
-  <tr><td><code>401</code></td><td>Missing/invalid/revoked/expired key, or owner no longer active/approved</td></tr>
-  <tr><td><code>404</code></td><td>Unknown route</td></tr>
-  <tr><td><code>422</code></td><td>Invalid parameter (bad date, unknown <code>fields</code>/<code>sort</code> value, bad cursor, limit &gt; 500)</td></tr>
-  <tr><td><code>429</code></td><td>Rate limit or concurrent-export cap hit (see <code>Retry-After</code>)</td></tr>
-</table>
+async function* pull(dataset, since) {
+  let cursor = null;
+  while (true) {
+    const params = new URLSearchParams({ updated_since: since, order: "asc", limit: "500" });
+    if (cursor) params.set("cursor", cursor);
+    const res = await fetch(`${BASE}/api/v1/${dataset}?${params}`, { headers: HEADERS });
+    if (res.status === 429) {                       // slow down, then retry
+      await sleep(Number(res.headers.get("Retry-After") ?? 5));
+      continue;
+    }
+    const body = await res.json();
+    if (!res.ok) {
+      const e = body.error;
+      throw new Error(`${e.code}: ${e.message} (${e.hint})`);
+    }
+    yield* body.items;
+    cursor = body.next_cursor;
+    if (cursor === null) return;
+  }
+}
 
-<h2 id="versioning">Versioning</h2>
-<p>The API is versioned in the path (<code>/api/v1/…</code>). Backwards-incompatible changes will
-ship as <code>/api/v2</code> with a deprecation window for v1. Additive changes (new optional
-parameters, new response fields) may occur within v1 — parse leniently.</p>
+const started = new Date().toISOString();
+for await (const row of pull("mosquito-events", await loadLastSync())) {
+  await upsert(row);                                // keyed on row.id
+}
+await saveLastSync(started);</code></pre></div>
+      <div class="lang-alt" data-lang="r"><pre><code>library(httr2)
+
+pull &lt;- function(dataset, since) {
+  rows &lt;- list(); cursor &lt;- NULL
+  repeat {
+    resp &lt;- request(paste0("<span class="base-url">https://your-api-host</span>/api/v1/", dataset)) |&gt;
+      req_headers("X-API-Key" = Sys.getenv("RAPID_API_KEY")) |&gt;
+      req_url_query(updated_since = since, order = "asc", limit = 500, cursor = cursor) |&gt;
+      req_retry(max_tries = 5) |&gt;                 # honours 429 + Retry-After
+      req_error(body = function(resp) {
+        e &lt;- resp_body_json(resp)$error
+        paste0(e$code, ": ", e$message, " (", e$hint, ")")
+      }) |&gt;
+      req_perform()
+    body &lt;- resp_body_json(resp)
+    rows &lt;- c(rows, body$items)
+    cursor &lt;- body$next_cursor
+    if (is.null(cursor)) return(rows)
+  }
+}</code></pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ────────────────────────────── Counting ────────────────────────────── -->
+<section id="counting">
+  <div>
+    <h2>Counting mosquitoes</h2>
+    <p>The trap's model can report an event and still decide it was not a mosquito, and admins can exclude bad
+    rows. Both are returned so you see everything, but the dashboard leaves them out of its counts. For totals
+    that match the dashboard, count a mosquito event only when <code>is_mosquito</code> is true and
+    <code>excluded</code> is not true.</p>
+    <p><code>is_mosquito</code> applies the dashboard's rule: the trap's <code>binary_decision</code>; if that is
+    missing, <code>p_mosq</code> ≥ 0.5; if both are missing, true. <code>p_mosq</code> is the model's own
+    confidence, not a measured accuracy.</p>
+  </div>
+  <div class="samples">
+    <div class="panel"><div class="panel-head">Rule</div><pre><code>counted = row["is_mosquito"] is True and row["excluded"] is not True</code></pre></div>
+  </div>
+</section>
+
+<!-- ───────────────────────────── Pagination ───────────────────────────── -->
+<section id="pagination">
+  <div>
+    <h2>Pagination</h2>
+    <h3>Cursor pages: sensor readings and mosquito events</h3>
+    <p>Send <code>next_cursor</code> back as <code>cursor</code>, with the same filters, to get the next page;
+    <code>null</code> means you have everything. Rows are ordered by <code>timestamp</code> then <code>id</code>, so a
+    walk never skips or repeats a row even while new data arrives. A cursor that was changed or cut short
+    returns <code>422 invalid_cursor</code>.</p>
+    <h3>Numbered pages: devices and clusters</h3>
+    <p>Use <code>page</code> and <code>page_size</code>; the response says how many pages there are.</p>
+  </div>
+  <div class="samples">
+    <div class="panel"><div class="panel-head">Cursor page</div><pre><code>{ "items": [ … ], "next_cursor": "MjAyNi0wMy0wMVQwMDowNTowMHwxMg==" }</code></pre></div>
+    <div class="panel"><div class="panel-head">Numbered page</div><pre><code>{ "items": [ … ], "total": 42, "page": 1, "page_size": 100, "total_pages": 1 }</code></pre></div>
+  </div>
+</section>
+
+<!-- ───────────────────────────── Parameters ───────────────────────────── -->
+<section id="parameters">
+  <div>
+    <h2>Filters &amp; parameters</h2>
+    <table>
+      <tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+      <tr><td><code>device_id</code></td><td class="type">int, repeatable</td><td>Device id (the <code>id</code> from <a href="#devices">devices</a>). Readings, events, export</td></tr>
+      <tr><td><code>cluster_id</code></td><td class="type">int, repeatable</td><td>Narrow to clusters; one outside your scope returns nothing</td></tr>
+      <tr><td><code>region</code></td><td class="type">text, repeatable</td><td>Exact region name, e.g. <code>Volta Region</code></td></tr>
+      <tr><td><code>start_date</code></td><td class="type">datetime</td><td>Rows with <code>timestamp</code> at or after this time</td></tr>
+      <tr><td><code>end_date</code></td><td class="type">datetime</td><td>Rows with <code>timestamp</code> at or before this time</td></tr>
+      <tr><td><code>updated_since</code></td><td class="type">datetime</td><td>Rows that arrived or were changed at or after this time (<a href="#sync">sync</a>)</td></tr>
+      <tr><td><code>species</code>, <code>genus</code></td><td class="type">text</td><td>Events, export. Case-insensitive "contains" match</td></tr>
+      <tr><td><code>sex</code></td><td class="type">text</td><td>Events, export. Exact: <code>female</code>, <code>male</code>, <code>mixed</code> or <code>unsure</code></td></tr>
+      <tr><td><code>age_group</code></td><td class="type">text</td><td>Events, export. Exact; the trap doesn't report age yet, so always empty</td></tr>
+      <tr><td><code>search</code></td><td class="type">text</td><td>Devices. Matches name, region or community</td></tr>
+      <tr><td><code>fields</code></td><td class="type">text</td><td>Comma-separated columns to return, e.g. <code>fields=timestamp,genus,sex</code></td></tr>
+      <tr><td><code>order</code></td><td class="type">asc | desc</td><td>Sort direction; default <code>desc</code> (newest first)</td></tr>
+      <tr><td><code>limit</code></td><td class="type">1–500</td><td>Readings, events. Rows per page; default 100</td></tr>
+      <tr><td><code>cursor</code></td><td class="type">text</td><td>Readings, events. The previous page's <code>next_cursor</code></td></tr>
+      <tr><td><code>page</code>, <code>page_size</code></td><td class="type">int, 1–500</td><td>Devices, clusters. Default 1 and 100</td></tr>
+      <tr><td><code>sort</code></td><td class="type">text</td><td>Devices. <code>created_at</code> (default), <code>name</code>, <code>last_activity</code> or <code>total_mosquito_count</code></td></tr>
+      <tr><td><code>dataset</code>, <code>format</code></td><td class="type">text</td><td>Export only; see <a href="#export">Export</a></td></tr>
+    </table>
+    <div class="note"><strong>Dates and times.</strong> Use ISO-8601: <code>2026-06-01</code>,
+    <code>2026-06-01T08:00:00</code>, <code>2026-06-01T08:00:00Z</code> or <code>2026-06-01T09:00:00+01:00</code>.
+    A time with no offset is read as UTC; one with an offset is converted to UTC. Every time in a response is
+    UTC and ends in <code>Z</code>.</div>
+  </div>
+  <div class="samples">
+    <div class="panel"><div class="panel-head">Response <span class="status bad">422 Unprocessable</span></div><pre><code>{
+  "detail": "Invalid parameter: start_date, limit",
+  "error": {
+    "status": 422,
+    "code": "invalid_parameter",
+    "message": "Invalid parameter: start_date, limit",
+    "hint": "Fix the parameters listed in `errors`; dates are ISO-8601, e.g. 2026-06-01 or 2026-06-01T08:00:00Z.",
+    "docs": "https://…/api-reference.html#parameters",
+    "request_id": "a71e09c2d44f4b10",
+    "errors": [
+      { "parameter": "start_date", "message": "Input should be a valid datetime…", "value": "yesterday" },
+      { "parameter": "limit", "message": "Input should be less than or equal to 500", "value": "9999" }
+    ]
+  }
+}</code></pre></div>
+  </div>
+</section>
+
+<!-- ─────────────────────────── Sensor readings ─────────────────────────── -->
+<section id="sensor-readings">
+  <div>
+    <h2>Sensor readings</h2>
+    <div class="endpoint"><span class="method">GET</span>/api/v1/sensor-readings</div>
+    <p>One row per environment reading from a trap. Cursor pages.</p>
+    <table>
+      <tr><th>Column</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>id</code></td><td class="type">int</td><td>Row id; stable, use it to upsert</td></tr>
+      <tr><td><code>timestamp</code></td><td class="type">datetime</td><td>When the trap took the reading</td></tr>
+      <tr><td><code>device_id</code>, <code>device_name</code></td><td class="type">int, text</td><td>The trap</td></tr>
+      <tr><td><code>region</code>, <code>community</code>, <code>cluster_id</code></td><td class="type">text, int</td><td>Where the trap is and its cluster</td></tr>
+      <tr><td><code>external_temperature</code>, <code>internal_temperature</code></td><td class="type">number</td><td>°C, outside and inside the trap</td></tr>
+      <tr><td><code>external_humidity</code>, <code>internal_humidity</code></td><td class="type">number</td><td>Relative humidity, %</td></tr>
+      <tr><td><code>external_pressure</code>, <code>internal_pressure</code></td><td class="type">number</td><td>hPa</td></tr>
+      <tr><td><code>external_light</code></td><td class="type">null</td><td>Always empty: no light sensor. Kept so CSV column positions don't change</td></tr>
+      <tr><td><code>battery_voltage</code></td><td class="type">number</td><td>Volts</td></tr>
+      <tr><td><code>trap_status</code></td><td class="type">bool</td><td>Trap on (<code>true</code>) or off</td></tr>
+      <tr><td><code>battery_pct</code></td><td class="type">int 0–100</td><td>Battery level</td></tr>
+      <tr><td><code>excluded</code>, <code>exclusion_reason</code></td><td class="type">bool, text</td><td>Left out of analysis by an admin, and why. Empty when included</td></tr>
+      <tr><td><code>received_at</code></td><td class="type">datetime</td><td>When the row reached the server. Empty if not recorded</td></tr>
+      <tr><td><code>upload</code></td><td class="type">text</td><td><code>on time</code>, <code>late</code> (over 1 h after <code>timestamp</code>) or <code>over 30 days</code></td></tr>
+    </table>
+  </div>
+  <div class="samples">
+    <div class="panel" data-sample='{"title": "A month of temperature for two traps", "path": "/api/v1/sensor-readings", "params": {"device_id": [1, 2], "start_date": "2026-06-01", "end_date": "2026-07-01", "fields": "timestamp,device_id,external_temperature", "order": "asc", "limit": 500}}'></div>
+    <div class="panel"><div class="panel-head">Response <span class="status ok">200 OK</span></div><pre><code>{
+  "items": [
+    { "timestamp": "2026-06-01T00:04:12Z", "device_id": 1, "external_temperature": 29.4 },
+    { "timestamp": "2026-06-01T00:09:12Z", "device_id": 2, "external_temperature": 28.9 }
+  ],
+  "next_cursor": "MjAyNi0wNi0wMVQwMDowOToxMnw4MTM3"
+}</code></pre></div>
+  </div>
+</section>
+
+<!-- ─────────────────────────── Mosquito events ─────────────────────────── -->
+<section id="mosquito-events">
+  <div>
+    <h2>Mosquito events</h2>
+    <div class="endpoint"><span class="method">GET</span>/api/v1/mosquito-events</div>
+    <p>One row per event the trap reported, with the model's identification. Cursor pages. Read
+    <a href="#counting">Counting mosquitoes</a> before you total them.</p>
+    <table>
+      <tr><th>Column</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>id</code>, <code>timestamp</code></td><td class="type">int, datetime</td><td>Row id (use it to upsert); when the trap reported it</td></tr>
+      <tr><td><code>device_id</code>, <code>device_name</code>, <code>region</code>, <code>community</code>, <code>cluster_id</code></td><td class="type">—</td><td>As for sensor readings</td></tr>
+      <tr><td><code>count</code></td><td class="type">int</td><td>Always 1: one row per detection</td></tr>
+      <tr><td><code>detection_timestamp</code></td><td class="type">datetime</td><td>When the insect was detected</td></tr>
+      <tr><td><code>genus</code></td><td class="type">text</td><td><code>anopheles</code>, <code>aedes</code>, <code>culex</code>, <code>mixed</code> or <code>unsure</code></td></tr>
+      <tr><td><code>species</code></td><td class="type">text</td><td>Genus + " sp." (e.g. <code>anopheles sp.</code>); species isn't identified yet</td></tr>
+      <tr><td><code>sex</code></td><td class="type">text</td><td><code>female</code>, <code>male</code>, <code>mixed</code> or <code>unsure</code></td></tr>
+      <tr><td><code>age_group</code></td><td class="type">text</td><td>Always empty: not reported by the trap</td></tr>
+      <tr><td><code>p_mosq</code></td><td class="type">number 0–1</td><td>Model's confidence it is a mosquito</td></tr>
+      <tr><td><code>excluded</code>, <code>exclusion_reason</code>, <code>received_at</code>, <code>upload</code></td><td class="type">—</td><td>As for sensor readings</td></tr>
+      <tr><td><code>binary_decision</code></td><td class="type">bool</td><td>The model's yes/no; <code>false</code> = "not a mosquito". Empty on older firmware</td></tr>
+      <tr><td><code>is_mosquito</code></td><td class="type">bool</td><td>Whether the dashboard counts it (<a href="#counting">rule</a>)</td></tr>
+      <tr><td><code>taxon_probs</code></td><td class="type">object</td><td>Genus → probability</td></tr>
+      <tr><td><code>sex_probs</code></td><td class="type">object</td><td>Sex → probability</td></tr>
+      <tr><td><code>inference_ms</code></td><td class="type">int</td><td>Model run time on the trap, in milliseconds</td></tr>
+    </table>
+  </div>
+  <div class="samples">
+    <div class="panel" data-sample='{"title": "Female Anopheles, newest first", "path": "/api/v1/mosquito-events", "params": {"genus": "anopheles", "sex": "female", "start_date": "2026-12-01", "limit": 100}}'></div>
+    <div class="panel"><div class="panel-head">Response <span class="status ok">200 OK</span></div><pre><code>{
+  "items": [
+    {
+      "id": 85101,
+      "timestamp": "2026-12-24T23:44:27Z",
+      "device_id": 8,
+      "device_name": "Ho Trap",
+      "cluster_id": 4,
+      "count": 1,
+      "genus": "anopheles",
+      "species": "anopheles sp.",
+      "sex": "female",
+      "p_mosq": 0.89,
+      "binary_decision": true,
+      "is_mosquito": true,
+      "excluded": null,
+      "taxon_probs": { "anopheles": 0.81, "aedes": 0, "culex": 0 },
+      "sex_probs": { "male": 0, "female": 0.71 },
+      "inference_ms": 189,
+      "received_at": "2026-12-24T23:44:31Z",
+      "upload": "on time",
+      …
+    }
+  ],
+  "next_cursor": "MjAyNi0xMi0yNFQyMzo0NDoyN3w4NTEwMQ=="
+}</code></pre></div>
+  </div>
+</section>
+
+<!-- ────────────────────────────── Devices ────────────────────────────── -->
+<section id="devices">
+  <div>
+    <h2>Devices</h2>
+    <div class="endpoint"><span class="method">GET</span>/api/v1/devices</div>
+    <p>The traps you can see. Numbered pages; supports <code>search</code>, <code>sort</code>, <code>order</code>,
+    <code>cluster_id</code> and <code>region</code>.</p>
+    <table>
+      <tr><th>Column</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>id</code></td><td class="type">int</td><td>The <code>device_id</code> used everywhere else</td></tr>
+      <tr><td><code>name</code>, <code>description</code></td><td class="type">text</td><td>Display name and notes</td></tr>
+      <tr><td><code>region</code>, <code>community</code></td><td class="type">text</td><td>Location names</td></tr>
+      <tr><td><code>latitude</code>, <code>longitude</code></td><td class="type">number</td><td>Decimal degrees</td></tr>
+      <tr><td><code>cluster_id</code></td><td class="type">int</td><td>Owning cluster</td></tr>
+      <tr><td><code>total_mosquito_count</code></td><td class="type">int</td><td>All-time count, using the dashboard's rule</td></tr>
+      <tr><td><code>last_activity</code>, <code>last_sensor_data_at</code></td><td class="type">datetime</td><td>Last detection, last sensor reading</td></tr>
+      <tr><td><code>created_at</code></td><td class="type">datetime</td><td>When the device was registered</td></tr>
+    </table>
+  </div>
+  <div class="samples">
+    <div class="panel" data-sample='{"title": "Traps in the Volta Region, by name", "path": "/api/v1/devices", "params": {"region": "Volta Region", "sort": "name", "order": "asc"}}'></div>
+  </div>
+</section>
+
+<!-- ────────────────────────────── Clusters ────────────────────────────── -->
+<section id="clusters">
+  <div>
+    <h2>Clusters</h2>
+    <div class="endpoint"><span class="method">GET</span>/api/v1/clusters</div>
+    <p>The clusters your key can see. Numbered pages.</p>
+    <table>
+      <tr><th>Column</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>id</code></td><td class="type">int</td><td>The <code>cluster_id</code> used everywhere else</td></tr>
+      <tr><td><code>cluster_uuid</code></td><td class="type">text</td><td>Public identifier of the cluster</td></tr>
+      <tr><td><code>name</code>, <code>description</code></td><td class="type">text</td><td>Display name and notes</td></tr>
+      <tr><td><code>public</code></td><td class="type">bool</td><td>Visible to every account</td></tr>
+      <tr><td><code>created_at</code></td><td class="type">datetime</td><td>When it was created</td></tr>
+    </table>
+  </div>
+  <div class="samples">
+    <div class="panel" data-sample='{"path": "/api/v1/clusters", "params": {}}'></div>
+  </div>
+</section>
+
+<!-- ─────────────────────────────── Export ─────────────────────────────── -->
+<section id="export">
+  <div>
+    <h2>Export</h2>
+    <div class="endpoint"><span class="method">GET</span>/api/v1/export</div>
+    <table>
+      <tr><th>Parameter</th><th>Values</th></tr>
+      <tr><td><code>dataset</code></td><td><code>sensor-readings</code>, <code>mosquito-events</code> or <code>devices</code> (required)</td></tr>
+      <tr><td><code>format</code></td><td><code>csv</code> (default) or <code>jsonl</code> (one JSON object per line)</td></tr>
+    </table>
+    <p>Takes the same filters as the matching list endpoint and streams the rows oldest first, so any date range
+    downloads in constant memory. The filename (in <code>Content-Disposition</code>) carries the dataset and dates.</p>
+    <ul>
+      <li>CSV columns follow the order of the tables above. New columns are only ever added at the end.</li>
+      <li>An empty cell means no value. <code>taxon_probs</code> and <code>sex_probs</code> are JSON text in CSV.</li>
+      <li>Text starting with <code>= + - @</code> gets a leading <code>'</code> so spreadsheets don't run it as a formula.</li>
+      <li>At most 2 exports run at once per server; a third gets <code>429 export_busy</code>.</li>
+    </ul>
+  </div>
+  <div class="samples">
+    <div class="panel" data-sample='{"title": "A year of events as CSV", "path": "/api/v1/export", "params": {"dataset": "mosquito-events", "format": "csv", "start_date": "2026-01-01", "end_date": "2027-01-01"}, "output": "events_2026.csv"}'></div>
+  </div>
+</section>
+
+<!-- ─────────────────────────────── Errors ─────────────────────────────── -->
+<section id="errors">
+  <div>
+    <h2>Errors</h2>
+    <p>Every error has the same JSON body. Branch on <code>error.code</code> (it never changes), show
+    <code>error.message</code> and <code>error.hint</code> to a person, and quote <code>error.request_id</code>
+    (also in the <code>X-Request-ID</code> header) if you ask for help. <code>detail</code> repeats the message for
+    older clients.</p>
+    <table>
+      <tr><th>Status</th><th>Code</th><th>When</th><th>What to do</th></tr>
+      <tr><td><code>401</code></td><td><code>missing_api_key</code></td><td>No <code>X-API-Key</code> header</td><td>Send the header</td></tr>
+      <tr><td><code>401</code></td><td><code>malformed_api_key</code></td><td>The header isn't an <code>mk_…</code> key</td><td>Copy the whole key</td></tr>
+      <tr><td><code>401</code></td><td><code>invalid_api_key</code></td><td>Unknown, revoked or expired key</td><td>Create a new key</td></tr>
+      <tr><td><code>401</code></td><td><code>owner_not_authorized</code></td><td>The key's owner is deactivated or not approved</td><td>Ask an administrator</td></tr>
+      <tr><td><code>404</code></td><td><code>not_found</code></td><td>No endpoint at that path</td><td>Check the path and <code>/api/v1</code></td></tr>
+      <tr><td><code>405</code></td><td><code>method_not_allowed</code></td><td>Anything but <code>GET</code></td><td>Use <code>GET</code>: the API is read-only</td></tr>
+      <tr><td><code>422</code></td><td><code>invalid_parameter</code></td><td>A parameter has the wrong type or range</td><td>Fix those in <code>error.errors</code></td></tr>
+      <tr><td><code>422</code></td><td><code>unknown_field</code></td><td><code>fields</code> names a column that doesn't exist</td><td>Use a column from <code>hint</code></td></tr>
+      <tr><td><code>422</code></td><td><code>invalid_cursor</code></td><td>The cursor was changed or cut short</td><td>Resend <code>next_cursor</code> as received</td></tr>
+      <tr><td><code>429</code></td><td><code>rate_limited</code></td><td>Too many requests this minute</td><td>Wait <code>Retry-After</code> seconds</td></tr>
+      <tr><td><code>429</code></td><td><code>export_busy</code></td><td>Two exports already running</td><td>Retry in 30 s</td></tr>
+      <tr><td><code>500</code></td><td><code>internal_error</code></td><td>A problem on our side</td><td>Retry later; send the <code>request_id</code></td></tr>
+    </table>
+    <p>For <code>422 invalid_parameter</code>, <code>error.errors</code> lists each bad parameter with its
+    <code>parameter</code> name, <code>message</code> and the <code>value</code> you sent. The API key is never
+    echoed back.</p>
+  </div>
+  <div class="samples">
+    <div class="panel"><div class="panel-head">Error body</div><pre><code>{
+  "detail": "Rate limit exceeded",
+  "error": {
+    "status": 429,
+    "code": "rate_limited",
+    "message": "Rate limit exceeded",
+    "hint": "This account may make 120 of these requests a minute. Wait 23 s (Retry-After), then retry.",
+    "docs": "https://…/api-reference.html#rate-limits",
+    "request_id": "c04b7d1e9a2f4e55"
+  }
+}</code></pre></div>
+    <div class="panel">
+      <div class="panel-head">Handling errors <button class="copy" type="button">Copy</button></div>
+      <div class="lang-alt" data-lang="python"><pre><code>import time, requests
+
+def get(url, **kw):
+    """GET that retries on 429 and raises a readable error otherwise."""
+    for attempt in range(5):
+        r = requests.get(url, timeout=60, **kw)
+        if r.status_code == 429:
+            time.sleep(int(r.headers.get("Retry-After", 2 ** attempt)))
+            continue
+        if r.status_code >= 500:
+            time.sleep(2 ** attempt)
+            continue
+        if not r.ok:
+            e = r.json()["error"]
+            raise RuntimeError(f'{e["code"]}: {e["message"]}\n{e["hint"]}\n'
+                               f'request_id={e["request_id"]}')
+        return r
+    raise RuntimeError("Gave up after 5 attempts")</code></pre></div>
+      <div class="lang-alt" data-lang="javascript"><pre><code>async function get(url, options = {}) {
+  for (let attempt = 0; attempt &lt; 5; attempt++) {
+    const res = await fetch(url, options);
+    if (res.status === 429 || res.status &gt;= 500) {
+      const wait = Number(res.headers.get("Retry-After") ?? 2 ** attempt);
+      await new Promise((r) =&gt; setTimeout(r, wait * 1000));
+      continue;
+    }
+    if (!res.ok) {
+      const { error: e } = await res.json();
+      throw new Error(`${e.code}: ${e.message}\n${e.hint}\nrequest_id=${e.request_id}`);
+    }
+    return res;
+  }
+  throw new Error("Gave up after 5 attempts");
+}</code></pre></div>
+      <div class="lang-alt" data-lang="r"><pre><code>library(httr2)
+
+req &lt;- request(url) |&gt;
+  req_headers("X-API-Key" = Sys.getenv("RAPID_API_KEY")) |&gt;
+  req_retry(max_tries = 5) |&gt;          # retries 429 and 503, honours Retry-After
+  req_error(body = function(resp) {
+    e &lt;- resp_body_json(resp)$error
+    c(paste0(e$code, ": ", e$message), e$hint, paste("request_id =", e$request_id))
+  })</code></pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────────── Rate limits ───────────────────────────── -->
+<section id="rate-limits">
+  <div>
+    <h2>Rate limits</h2>
+    <p>Limits are per account: extra keys don't add more.</p>
+    <table>
+      <tr><th>Requests</th><th>Limit</th></tr>
+      <tr><td>List endpoints</td><td>120 per minute</td></tr>
+      <tr><td>Export</td><td>5 per minute, at most 2 running at once</td></tr>
+    </table>
+    <p>Every response tells you where you stand, so you can slow down before you hit the limit. Over the
+    limit you get <code>429 rate_limited</code> with a <code>Retry-After</code> header.</p>
+  </div>
+  <div class="samples">
+    <div class="panel"><div class="panel-head">Response headers</div><pre><code>X-RateLimit-Limit: 120          # requests allowed this minute
+X-RateLimit-Remaining: 87       # left this minute
+X-RateLimit-Reset: 23           # seconds until the minute resets
+Retry-After: 23                 # only on 429
+X-Request-ID: c04b7d1e9a2f4e55  # only on errors</code></pre></div>
+  </div>
+</section>
+
+<!-- ────────────────────────────── Security ────────────────────────────── -->
+<section id="security" class="full">
+  <div>
+    <h2>Security checklist</h2>
+    <div class="tip">
+    <ul style="margin:0;padding-left:18px">
+      <li>Keep the key in an environment variable or secret store, never in code, notebooks or URLs.</li>
+      <li>Use one key per system, limited to the clusters it needs.</li>
+      <li>Choose an expiry, and create the replacement key before the old one expires.</li>
+      <li>Always call the API over <code>https://</code>.</li>
+      <li>If a key may have leaked, revoke it in API&nbsp;Access at once: it stops working on the next request.</li>
+    </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ────────────────────────────── Changelog ────────────────────────────── -->
+<section id="changelog" class="full">
+  <div>
+    <h2>Changelog &amp; versioning</h2>
+    <p>The version is in the path (<code>/api/v1</code>). Breaking changes will come as <code>/api/v2</code>, with time
+    to move over. Within v1, new optional parameters, new columns (always at the end), new error codes and new
+    headers can appear, so read columns by name and treat unknown error codes by their status.</p>
+    <table>
+      <tr><th>Date</th><th>Change</th></tr>
+      <tr><td>26 Dec 2026</td><td>Error bodies with <code>code</code>, <code>hint</code>, <code>docs</code> and <code>request_id</code>; <code>X-RateLimit-*</code> headers; <code>updated_since</code>; the model output columns <code>binary_decision</code>, <code>is_mosquito</code>, <code>taxon_probs</code>, <code>sex_probs</code> and <code>inference_ms</code>; per-key cluster limits; timezone offsets in dates.</td></tr>
+      <tr><td>Earlier</td><td>Added <code>battery_pct</code>, <code>p_mosq</code>, <code>excluded</code>, <code>exclusion_reason</code>, <code>received_at</code> and <code>upload</code>. Devices are identified by <code>device_id</code>.</td></tr>
+    </table>
+  </div>
+</section>
 
 </main>
-
 </div>
 
-<footer>Mosquito Surveillance Dashboard — Data API v1</footer>
+<footer>RAPiD-VBP Mosquito Surveillance · Data API v1</footer>
 
 <script>
-  // The dashboard links here with ?base=<backend URL>; substitute it into every
-  // example so copy-paste works in any environment.
-  (function () {
-    var base = new URLSearchParams(location.search).get("base");
-    if (!base || !/^https?:\/\//.test(base)) return;
-    base = base.replace(/\/+$/, "");
-    document.querySelectorAll(".base-url").forEach(function (el) { el.textContent = base; });
-  })();
+(function () {
+  // The dashboard links here with ?base=<backend URL>; use it in every example.
+  var BASE = "https://your-api-host";
+  var given = new URLSearchParams(location.search).get("base");
+  if (given && /^https?:\/\//.test(given)) BASE = given.replace(/\/+$/, "");
+  document.querySelectorAll(".base-url").forEach(function (el) { el.textContent = BASE; });
+
+  var LANGS = { curl: "cURL", python: "Python", javascript: "JavaScript", r: "R", go: "Go", php: "PHP" };
+
+  // [["device_id", 1], ["device_id", 2], ["sex", "female"]]
+  function pairs(params) {
+    var out = [];
+    Object.keys(params).forEach(function (k) {
+      [].concat(params[k]).forEach(function (v) { out.push([k, v]); });
+    });
+    return out;
+  }
+  function query(params) {
+    return pairs(params).map(function (p) {
+      return encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1]);
+    }).join("&");
+  }
+  function lit(v) { return typeof v === "number" ? String(v) : JSON.stringify(String(v)); }
+
+  var make = {
+    curl: function (s) {
+      var lines = ['curl -sS -G "' + BASE + s.path + '"', '  -H "X-API-Key: $RAPID_API_KEY"'];
+      pairs(s.params).forEach(function (p) { lines.push('  --data-urlencode "' + p[0] + "=" + p[1] + '"'); });
+      lines.push(s.output ? "  --fail-with-body -o " + s.output : "  --fail-with-body");
+      return lines.join(" \\\n") + "\n\n# On an error curl exits non-zero and prints the JSON error body\n# (code, message, hint, request_id).";
+    },
+    python: function (s) {
+      var ps = Object.keys(s.params).map(function (k) {
+        var v = s.params[k];
+        return '"' + k + '": ' + (Array.isArray(v) ? "[" + v.map(lit).join(", ") + "]" : lit(v));
+      });
+      var head = "import os, requests\n\nr = requests.get(\n    \"" + BASE + s.path + "\",\n" +
+        (ps.length ? "    params={" + ps.join(", ") + "},\n" : "") +
+        "    headers={\"X-API-Key\": os.environ[\"RAPID_API_KEY\"]},\n" +
+        (s.output ? "    stream=True,\n" : "") + "    timeout=60,\n)\n" +
+        "if not r.ok:\n    e = r.json()[\"error\"]\n" +
+        "    raise SystemExit(f'{e[\"code\"]}: {e[\"message\"]}\\n{e[\"hint\"]}')\n\n";
+      return head + (s.output
+        ? "with open(\"" + s.output + "\", \"wb\") as f:\n    for chunk in r.iter_content(1 << 16):\n        f.write(chunk)"
+        : "data = r.json()\nprint(data[\"items\"])");
+    },
+    javascript: function (s) {
+      var ps = pairs(s.params).map(function (p) { return "  [" + JSON.stringify(p[0]) + ", " + JSON.stringify(String(p[1])) + "]"; });
+      return (s.output ? 'import { writeFile } from "node:fs/promises";\n\n' : "") +
+        "// Node 18+ (fetch built in)\n" +
+        "const params = new URLSearchParams([\n" + ps.join(",\n") + (ps.length ? "\n" : "") + "]);\n" +
+        "const res = await fetch(`" + BASE + s.path + "?${params}`, {\n" +
+        "  headers: { \"X-API-Key\": process.env.RAPID_API_KEY },\n});\n" +
+        "if (!res.ok) {\n  const { error: e } = await res.json();\n" +
+        "  throw new Error(`${e.code}: ${e.message}\\n${e.hint}`);\n}\n\n" +
+        (s.output ? "await writeFile(\"" + s.output + "\", Buffer.from(await res.arrayBuffer()));"
+                  : "const data = await res.json();\nconsole.log(data.items);");
+    },
+    r: function (s) {
+      var ps = Object.keys(s.params).map(function (k) {
+        var v = s.params[k];
+        var val = Array.isArray(v) ? "c(" + v.map(lit).join(", ") + ")" : lit(v);
+        return /^[a-z_]+$/.test(k) ? k + " = " + val : "`" + k + "` = " + val;
+      });
+      var multi = Object.keys(s.params).some(function (k) { return Array.isArray(s.params[k]); });
+      return "library(httr2)\n\nresp <- request(\"" + BASE + s.path + "\") |>\n" +
+        "  req_headers(\"X-API-Key\" = Sys.getenv(\"RAPID_API_KEY\")) |>\n" +
+        (ps.length ? "  req_url_query(" + ps.join(", ") + (multi ? ', .multi = "explode"' : "") + ") |>\n" : "") +
+        "  req_error(body = function(resp) {\n    e <- resp_body_json(resp)$error\n" +
+        "    c(paste0(e$code, \": \", e$message), e$hint)\n  }) |>\n" +
+        (s.output ? "  req_perform(path = \"" + s.output + "\")" : "  req_perform()\n\ndata <- resp_body_json(resp)\nstr(data$items)");
+    },
+    go: function (s) {
+      var adds = pairs(s.params).map(function (p) { return "\tq.Add(" + JSON.stringify(p[0]) + ", " + JSON.stringify(String(p[1])) + ")"; });
+      return "package main\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"io\"\n\t\"log\"\n\t\"net/http\"\n\t\"net/url\"\n\t\"os\"\n)\n\n" +
+        "func main() {\n\tq := url.Values{}\n" + (adds.length ? adds.join("\n") + "\n" : "") +
+        "\treq, _ := http.NewRequest(\"GET\", \"" + BASE + s.path + "?\"+q.Encode(), nil)\n" +
+        "\treq.Header.Set(\"X-API-Key\", os.Getenv(\"RAPID_API_KEY\"))\n\n" +
+        "\tres, err := http.DefaultClient.Do(req)\n\tif err != nil {\n\t\tlog.Fatal(err)\n\t}\n\tdefer res.Body.Close()\n" +
+        "\tbody, _ := io.ReadAll(res.Body)\n\n" +
+        "\tif res.StatusCode != http.StatusOK {\n" +
+        "\t\tvar e struct{ Error struct{ Code, Message, Hint string } }\n\t\tjson.Unmarshal(body, &e)\n" +
+        "\t\tlog.Fatalf(\"%s: %s\\n%s\", e.Error.Code, e.Error.Message, e.Error.Hint)\n\t}\n" +
+        (s.output ? "\tif err := os.WriteFile(\"" + s.output + "\", body, 0o644); err != nil {\n\t\tlog.Fatal(err)\n\t}\n\tfmt.Println(\"saved " + s.output + "\")\n}"
+                  : "\tfmt.Println(string(body))\n}");
+    },
+    php: function (s) {
+      var q = query(s.params);
+      return "<?php\n$url = \"" + BASE + s.path + (q ? "?" + q : "") + "\";\n\n" +
+        "$ch = curl_init($url);\ncurl_setopt_array($ch, [\n" +
+        "    CURLOPT_HTTPHEADER => [\"X-API-Key: \" . getenv(\"RAPID_API_KEY\")],\n" +
+        "    CURLOPT_RETURNTRANSFER => true,\n]);\n" +
+        "$body = curl_exec($ch);\n$status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);\n\n" +
+        "if ($status !== 200) {\n    $e = json_decode($body, true)[\"error\"];\n" +
+        "    throw new RuntimeException(\"{$e['code']}: {$e['message']}\\n{$e['hint']}\");\n}\n\n" +
+        (s.output ? "file_put_contents(\"" + s.output + "\", $body);" : "$data = json_decode($body, true);\nprint_r($data[\"items\"]);");
+    }
+  };
+
+  // Build each generated request panel: a head, one <pre> per language.
+  document.querySelectorAll(".panel[data-sample]").forEach(function (panel) {
+    var s = JSON.parse(panel.getAttribute("data-sample"));
+    var head = document.createElement("div");
+    head.className = "panel-head";
+    head.innerHTML = "<span></span>";
+    head.firstChild.textContent = s.title || "Request";
+    var btn = document.createElement("button");
+    btn.className = "copy"; btn.type = "button"; btn.textContent = "Copy";
+    head.appendChild(btn);
+    panel.appendChild(head);
+    Object.keys(LANGS).forEach(function (lang) {
+      var alt = document.createElement("div");
+      alt.className = "lang-alt"; alt.setAttribute("data-lang", lang);
+      var pre = document.createElement("pre"), code = document.createElement("code");
+      code.textContent = make[lang](s);
+      pre.appendChild(code); alt.appendChild(pre); panel.appendChild(alt);
+    });
+  });
+
+  // Plain code panels without language variants get a copy button too.
+  document.querySelectorAll(".panel").forEach(function (panel) {
+    var head = panel.querySelector(".panel-head");
+    if (!head || head.querySelector(".copy")) return;
+    var btn = document.createElement("button");
+    btn.className = "copy"; btn.type = "button"; btn.textContent = "Copy";
+    head.appendChild(btn);
+  });
+
+  // Copy the visible code of the panel.
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest(".copy");
+    if (!btn) return;
+    var panel = btn.closest(".panel");
+    var shown = panel.querySelector(".lang-alt.on pre") || panel.querySelector("pre");
+    navigator.clipboard.writeText(shown.innerText).then(function () {
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = "Copy"; }, 1500);
+    });
+  });
+
+  // One language for the whole page, remembered between visits. A panel
+  // without that language shows its first one, with a note.
+  function setLang(lang) {
+    try { localStorage.setItem("apiDocsLang", lang); } catch (e) {}
+    document.querySelectorAll(".langbar button").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-lang") === lang);
+    });
+    document.querySelectorAll(".panel").forEach(function (panel) {
+      var alts = panel.querySelectorAll(".lang-alt");
+      if (!alts.length) return;
+      var pick = panel.querySelector('.lang-alt[data-lang="' + lang + '"]') || alts[0];
+      alts.forEach(function (a) { a.classList.toggle("on", a === pick); });
+      var note = panel.querySelector(".fallback");
+      if (pick.getAttribute("data-lang") !== lang) {
+        if (!note) { note = document.createElement("div"); note.className = "fallback"; pick.parentNode.insertBefore(note, alts[0]); }
+        note.textContent = "No " + LANGS[lang] + " version of this one: showing " + LANGS[pick.getAttribute("data-lang")] + ".";
+      } else if (note) {
+        note.remove();
+      }
+    });
+  }
+  document.querySelectorAll(".langbar button").forEach(function (b) {
+    b.type = "button";
+    b.addEventListener("click", function () { setLang(b.getAttribute("data-lang")); });
+  });
+  var saved = null;
+  try { saved = localStorage.getItem("apiDocsLang"); } catch (e) {}
+  setLang(LANGS[saved] ? saved : "curl");
 
   // Scroll-spy: highlight the sidebar link for the section in view.
-  (function () {
-    var links = Array.prototype.slice.call(document.querySelectorAll(".sidebar a"));
-    var sections = links
-      .map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); })
-      .filter(Boolean);
-    function activate(id) {
-      links.forEach(function (a) {
-        a.classList.toggle("active", a.getAttribute("href") === "#" + id);
-      });
-    }
-    var observer = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) activate(entry.target.id);
-      });
-    }, { rootMargin: "0px 0px -75% 0px" });
-    sections.forEach(function (s) { observer.observe(s); });
-    if (sections.length) activate((location.hash || "#" + sections[0].id).slice(1));
-  })();
+  var links = Array.prototype.slice.call(document.querySelectorAll(".sidebar a"));
+  var sections = links.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); }).filter(Boolean);
+  function activate(id) {
+    links.forEach(function (a) { a.classList.toggle("active", a.getAttribute("href") === "#" + id); });
+  }
+  var observer = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) { if (e.isIntersecting) activate(e.target.id); });
+  }, { rootMargin: "0px 0px -75% 0px" });
+  sections.forEach(function (s) { observer.observe(s); });
+  if (sections.length) activate((location.hash || "#" + sections[0].id).slice(1));
+})();
 </script>
 
 </body>

@@ -44,6 +44,7 @@ export const useVerifyTwoFactor = () => {
 export const useSetTwoFactor = () => {
   const queryClient = useQueryClient()
   return useMutation({
+      meta: { toast: { title: "Two-factor settings saved" } },
     mutationFn: (data: { enabled: boolean; current_password: string }) => setTwoFactor(data),
     onSuccess: (data) => {
       if (data.success) queryClient.invalidateQueries({ queryKey: ["currentUser"] })
@@ -79,6 +80,7 @@ export const useResetPassword = () => {
 export const useUpdateResearcherStatus = () => {
   const queryClient = useQueryClient()
   return useMutation({
+      meta: { toast: { title: "Researcher status updated" } },
     mutationFn: ({ requestId, status }: { requestId: number; status: "approved" | "declined" }) =>
       updateResearcherRequestStatus(requestId, status),
     onSuccess: () => {
@@ -89,6 +91,7 @@ export const useUpdateResearcherStatus = () => {
 export const useUpdateProfile = () => {
   const queryClient = useQueryClient()
   return useMutation({
+      meta: { toast: { title: "Profile updated", message: "Your details have been saved." } },
     mutationFn: (data: { first_name?: string; last_name?: string }) => updateProfile(data),
     onSuccess: (data) => {
       if (data.success) queryClient.invalidateQueries({ queryKey: ["currentUser"] })
@@ -98,6 +101,7 @@ export const useUpdateProfile = () => {
 
 export const useChangePassword = () => {
   return useMutation({
+      meta: { toast: { title: "Password changed", message: "Use your new password next time you sign in." } },
     mutationFn: (data: { current_password: string; new_password: string }) => changePassword(data),
   })
 }
@@ -114,6 +118,7 @@ export const useSecuritySettings = () => {
 export const useSetSecuritySettings = () => {
   const queryClient = useQueryClient()
   return useMutation({
+      meta: { toast: { title: "Security settings saved" } },
     mutationFn: (data: { two_factor_login_enabled: boolean }) => setSecuritySettings(data),
     onSuccess: (data) => {
       if (data.success) queryClient.invalidateQueries({ queryKey: ["security-settings"] })

@@ -9,6 +9,7 @@ from app.authentication.models import LoginOTP
 from app.authentication.repository.userrepository import UserRepository
 from app.authentication.repository.password_reset_repository import PasswordResetRepository
 from app.device.models import DeviceCluster
+from app.api_access.models import ApiKey
 from app.authentication.schema import (
     TwoFactorChallengeResponse, UserCreate, UserLogin, UserResponse,
     UserLoginResponse, UserUpdate,
@@ -39,6 +40,13 @@ def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def _require_cluster_for_admin(role, cluster_id) -> None:
+    """A cluster admin manages only their own cluster, so one without a
+    cluster can manage nothing: refuse to create or leave one like that."""
+    if role == UserRole.ADMIN and cluster_id is None:
+        raise HTTPException(status_code=422, detail="A cluster admin must belong to a cluster")
+
+
 class UserService:
     def __init__(self, session: Session):
         self.session = session
@@ -51,6 +59,7 @@ class UserService:
                     actor: "UserResponse | None" = None) -> UserResponse:
         if self.user_repository.user_exists_by_email(user_data.email):
             raise HTTPException(status_code=400, detail="User already exists,Please login")
+        _require_cluster_for_admin(user_data.role, user_data.cluster_id)
         if user_data.cluster_id is not None:
             cluster = (
                 self.session.query(DeviceCluster)
@@ -85,6 +94,10 @@ class UserService:
         if new_email and new_email != user.email and self.user_repository.user_exists_by_email(new_email):
             raise HTTPException(status_code=409, detail="A user with this email already exists")
 
+        if "role" in updates or "cluster_id" in updates:
+            _require_cluster_for_admin(updates.get("role", user.role),
+                                       updates.get("cluster_id", user.cluster_id))
+
         new_cluster_id = updates.get("cluster_id")
         if new_cluster_id is not None:
             cluster = (
@@ -108,6 +121,17 @@ class UserService:
         # user keeping admin tokens for a week is an escalation window).
         if any(k in changed for k in ("role", "is_active")):
             user.token_version = int(user.token_version or 0) + 1
+        # Removing access also revokes their API keys, in the same commit, so a
+        # later restore never brings old keys back (whichever route deactivated them).
+        revoked = 0
+        if changed.get("is_active", {}).get("to") is False:
+            revoked = (
+                self.session.query(ApiKey)
+                .filter(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None))
+                .update({ApiKey.revoked_at: datetime.utcnow(),
+                         ApiKey.revoked_by: actor.id if actor else None},
+                        synchronize_session=False)
+            )
         self.session.commit()
         self.session.refresh(user)
         if changed:
@@ -117,6 +141,11 @@ class UserService:
                   target_type="user", target_id=user.id,
                   detail={"changed": {k: {"from": str(v["from"]), "to": str(v["to"])}
                                       for k, v in changed.items()}})
+        if revoked:
+            audit(self.session, AuditAction.API_KEYS_BULK_REVOKED,
+                  actor_user_id=actor.id if actor else None,
+                  actor_email=actor.email if actor else None,
+                  target_type="user", target_id=user.id, detail={"revoked": revoked})
         return UserResponse.model_validate(user)
 
     def login_user(self, login_data: UserLogin,
@@ -356,8 +385,8 @@ class UserService:
 
     def forgot_password(self, email: str) -> dict | None:
         user = self.user_repository.get_user_by_email(email)
-        if not user:
-            # Do not reveal whether the email exists.
+        if not user or not user.is_active:
+            # Do not reveal whether the email exists (or whose access was removed).
             return None
         # secrets, not random: a Mersenne-Twister OTP is recoverable from
         # observed outputs — unacceptable for a credential.
@@ -417,12 +446,16 @@ class UserService:
                   approval_status: str = None,
                   restrict_cluster_id: int = None,
                   search: str = None,
+                  active: bool = True,
                   ) -> Page[UserResponse]:
         if any(v is not None for v in [email, name, role, approval_status, search]):
             users = self.user_repository.filter_users(email=email, name=name, role=role,
                                                       approval_status=approval_status, search=search)
         else:
             users = self.user_repository.get_all_users()
+
+        # Removed users (is_active False) are listed only when asked for.
+        users = [u for u in users if bool(u.is_active) == active]
 
         # Cluster admins only see users within their own cluster.
         if restrict_cluster_id is not None:

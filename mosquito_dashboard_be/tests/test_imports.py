@@ -25,7 +25,9 @@ from utils.protected_route import get_current_user, get_current_user_or_guest
 T0 = datetime(2026, 3, 1, 12, 0, 0, 123456)
 # Helpers write the pre-battery_pct/p_mosq/exclusion header, i.e. an older export file.
 # received_at / upload (late uploads) came after all of these.
-UPLOAD_COLUMNS = {"received_at", "upload"}
+# The model-output columns (binary_decision ... inference_ms) came after those.
+UPLOAD_COLUMNS = {"received_at", "upload",
+                  "binary_decision", "is_mosquito", "taxon_probs", "sex_probs", "inference_ms"}
 OLDER_MISSING = imports.OPTIONAL_COLUMNS | {"excluded", "exclusion_reason"} | UPLOAD_COLUMNS  # = | EXCLUSION_COLUMNS
 SENSOR_HEADER = ",".join(c for c in imports.EXPORT_COLUMNS[imports.SENSOR] if c not in OLDER_MISSING)
 MOSQUITO_HEADER = ",".join(c for c in imports.EXPORT_COLUMNS[imports.MOSQUITO] if c not in OLDER_MISSING)
@@ -115,7 +117,9 @@ def export(client, db, owner, dataset):
 def without_id(text):
     # Also drops the trailing received_at / upload: an import never carries
     # the live arrival time, so re-imported rows export them blank.
-    return [row[1:-2] for row in csv.reader(io.StringIO(text))]
+    rows = list(csv.reader(io.StringIO(text)))
+    keep = [i for i, c in enumerate(rows[0]) if c not in ("id", "received_at", "upload")]
+    return [[row[i] for i in keep] for row in rows]
 
 
 def wipe_rows(db):
@@ -391,6 +395,66 @@ def test_batch_list_and_delete_scoped(client, as_user, world, db_session):
     assert [b["id"] for b in client.get("/imports").json()] == [batch_id]
 
 
+def test_view_rows_scoped_paged_and_null_kept(client, as_user, world, db_session):
+    as_user(world["admin"])
+    post(client, "sensor-readings", sensor_csv(
+        (world["d1"], "2026-03-01T12:30:00Z", "", "False"),
+        (world["d1"], "2026-03-01T12:00:00Z", "21.5", "True"),
+    ))
+    batch_id = db_session.query(DataImport).one().id
+
+    res = client.get(f"/imports/{batch_id}/rows", params={"page_size": 1})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == 2 and body["total_pages"] == 2 and body["batch"]["id"] == batch_id
+    assert body["columns"][:3] == ["timestamp", "device", "external_temperature"]
+    first = body["rows"][0]  # oldest first
+    assert first["external_temperature"] == 21.5 and first["trap_status"] == "ON"
+    assert first["device"] == world["d1"].name and first["excluded"] is False
+    second = client.get(f"/imports/{batch_id}/rows", params={"page": 2, "page_size": 1}).json()["rows"][0]
+    assert second["external_temperature"] is None  # an empty cell stays null, never 0
+    assert second["battery_pct"] is None
+
+    as_user(world["admin2"])
+    assert client.get(f"/imports/{batch_id}/rows").status_code == 404
+    as_user(world["user"])
+    assert client.get(f"/imports/{batch_id}/rows").status_code == 403
+
+
+def test_view_rows_mosquito(client, as_user, world, db_session):
+    as_user(world["admin"])
+    post(client, "mosquito-events", mosquito_csv((world["d1"], "2026-03-01T12:00:00Z", "Aedes aegypti")))
+    batch_id = db_session.query(DataImport).one().id
+    row = client.get(f"/imports/{batch_id}/rows").json()["rows"][0]
+    assert row["species"] == "Aedes aegypti" and row["genus"] == "aedes" and row["sex"] == "female"
+    assert row["p_mosq"] is None
+
+
+def test_view_rows_mosquito_keeps_events_without_detection_in_time_order(client, as_user, world, db_session):
+    as_user(world["admin"])
+    d1 = world["d1"]
+    text = mosquito_csv((d1, "2026-03-01T14:00:00Z", "Aedes aegypti"))
+    text += f",2026-03-01T12:00:00Z,{d1.id},,,,,1,,,,,\n"  # event with no detection
+    post(client, "mosquito-events", text)
+    batch_id = db_session.query(DataImport).one().id
+    body = client.get(f"/imports/{batch_id}/rows").json()
+    assert body["total"] == 2
+    first, second = body["rows"]
+    assert first["timestamp"] < second["timestamp"]
+    assert [first[c] for c in ("genus", "species", "sex", "age_group", "p_mosq")] == [None] * 5
+    assert second["species"] == "Aedes aegypti"
+
+
+def test_view_rows_empty_batch_has_one_page(client, as_user, world, db_session):
+    as_user(world["admin"])
+    post(client, "sensor-readings", sensor_csv((world["d1"], "2026-03-01T12:00:00Z", "1.5", "True")))
+    batch_id = db_session.query(DataImport).one().id
+    db_session.query(SensorDeviceReading).filter_by(import_batch_id=batch_id).delete()
+    db_session.commit()
+    body = client.get(f"/imports/{batch_id}/rows").json()
+    assert (body["total"], body["total_pages"], body["rows"]) == (0, 1, [])
+
+
 # ── Duplicates ───────────────────────────────────────────────────────────────
 
 def test_reimport_skips_exact_duplicates(client, as_user, world, db_session):
@@ -410,6 +474,24 @@ def test_reimport_skips_exact_duplicates(client, as_user, world, db_session):
     assert db_session.query(MosquitoEvent).count() == 1
     db_session.refresh(world["d1"])
     assert world["d1"].total_mosquito_count == 1
+
+
+def test_reimport_of_values_as_received_skips_corrected_row(client, as_user, world, db_session):
+    # After a correction the stored row holds the new value; the old file still
+    # holds the value as received. Re-importing it must not bring that back.
+    from app.device.models import SensorReadingCorrection
+    as_user(world["admin"])
+    text = sensor_csv((world["d1"], "2026-03-01T12:00:00Z", "1.5", "True"))
+    post(client, "sensor-readings", text)
+    row = db_session.query(SensorDeviceReading).one()
+    row.external_temperature = 25.0
+    db_session.add(SensorReadingCorrection(reading_id=row.id, field="external_temperature",
+                                           original_value=1.5, corrected_value=25.0, reason="sensor fault"))
+    db_session.commit()
+    assert post(client, "sensor-readings", text).json()["rows_skipped"] == 1  # values as received
+    corrected = sensor_csv((world["d1"], "2026-03-01T12:00:00Z", "25.0", "True"))
+    assert post(client, "sensor-readings", corrected).json()["rows_skipped"] == 1  # current export
+    assert db_session.query(SensorDeviceReading).count() == 1
 
 
 def test_device_sent_row_with_empty_species_matches_imported_empty(client, as_user, world, db_session):

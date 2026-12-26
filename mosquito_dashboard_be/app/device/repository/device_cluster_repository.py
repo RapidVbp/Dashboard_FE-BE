@@ -5,6 +5,7 @@ from app.device.models import Device, DeviceCluster
 from app.device.schema import DeviceClusterResponse, DeviceClusterCreate, DeviceClusterUpdate
 from datetime import datetime, timezone
 from fastapi import HTTPException
+from app.notification.models import Notification
 from app.authentication.models import User
 
 
@@ -71,14 +72,26 @@ class DeviceClusterRepository(BaseRepository[DeviceCluster]):
     def get_all(self) -> List[DeviceCluster]:
         return self.session.query(DeviceCluster).order_by(DeviceCluster.id).all()
 
-    def delete_cluster(self, cluster_id: int) -> None:
+    def delete_cluster(self, cluster_id: int) -> str:
         cluster = self.get_by_id(cluster_id)
 
         if not cluster:
             raise HTTPException(status_code=404, detail=f"Cluster with id {cluster_id} not found")
-
+        # Never orphan devices: their readings would silently drop out of every
+        # cluster-scoped view. They must be moved to another cluster first.
+        if cluster.devices:
+            n = len(cluster.devices)
+            raise HTTPException(status_code=409, detail=f"This cluster still has {n} device{'s' if n != 1 else ''}. "
+                                                        "Move them to another cluster first.")
+        # Notifications keep their history, just without the cluster link (no
+        # ORM relationship, so the FK isn't nulled for us). Members, admins and
+        # a linked researcher request are unassigned by their relationships.
+        self.session.query(Notification).filter(Notification.cluster_id == cluster_id).update(
+            {Notification.cluster_id: None}, synchronize_session=False)
+        name = cluster.name
         self.session.delete(cluster)
         self.session.commit()
+        return name
 
     def add_admin(self, cluster_id: int, user_id: int) -> DeviceCluster:
         cluster = self.get_by_id(cluster_id)

@@ -14,7 +14,8 @@ from app.authentication.enums import ApprovalStatus
 from app.authentication.models import User
 from app.authentication.schema import UserResponse
 from app.core.database import get_db
-from app.core.security.permissions import is_super_admin, require_super_admin
+from app.core.security.permissions import is_super_admin, require_super_admin, visible_cluster_ids
+from app.device.models import DeviceCluster
 from utils.protected_route import get_current_user
 
 router = APIRouter(tags=["api-keys"])
@@ -42,6 +43,13 @@ def create_api_key(
     current_user: UserResponse = Depends(get_current_user),
 ):
     _require_active_approved(current_user)
+    cluster_ids = sorted(set(payload.cluster_ids)) if payload.cluster_ids else None
+    if cluster_ids:
+        visible = visible_cluster_ids(session, current_user)
+        existing = {cid for (cid,) in session.query(DeviceCluster.id).filter(DeviceCluster.id.in_(cluster_ids))}
+        # One message for "doesn't exist" and "not yours": no existence leak.
+        if set(cluster_ids) - existing or (visible is not None and set(cluster_ids) - visible):
+            raise HTTPException(status_code=422, detail="You can only limit a key to clusters you can see")
     raw, prefix, key_hash = ApiKey.generate()
     key = ApiKey(
         name=payload.name,
@@ -49,6 +57,7 @@ def create_api_key(
         key_prefix=prefix,
         key_hash=key_hash,
         user_id=current_user.id,
+        cluster_ids=cluster_ids,
         expires_at=(
             datetime.utcnow() + timedelta(days=payload.expires_in_days)
             if payload.expires_in_days
@@ -60,7 +69,7 @@ def create_api_key(
     session.refresh(key)
     audit(session, AuditAction.API_KEY_CREATED, actor_user_id=current_user.id,
           actor_email=current_user.email, target_type="api_key", target_id=key.id,
-          detail={"name": key.name, "prefix": key.key_prefix})
+          detail={"name": key.name, "prefix": key.key_prefix, "cluster_ids": cluster_ids})
     return ApiKeyCreatedResponse(
         **ApiKeyResponse.model_validate(key).model_dump(),
         api_key=raw,

@@ -7,17 +7,24 @@ import { useRole } from '@/hooks/useRole'
 // SUPER_ADMIN only: the system-wide alert thresholds (FR-18 Phase A).
 // Edits take effect immediately — no server restart.
 
-const FIELDS: { key: string; label: string; unit: string }[] = [
-  { key: 'temp_min', label: 'Temperature min', unit: '°C' },
-  { key: 'temp_max', label: 'Temperature max', unit: '°C' },
-  { key: 'humidity_min', label: 'Humidity min', unit: '%' },
-  { key: 'humidity_max', label: 'Humidity max', unit: '%' },
-  { key: 'battery_critical_v', label: 'Battery warning below', unit: 'V' },
-  { key: 'battery_urgent_v', label: 'Battery critical below', unit: 'V' },
-  { key: 'battery_critical_pct', label: 'Battery warning below', unit: '%' },
-  { key: 'battery_urgent_pct', label: 'Battery critical below', unit: '%' },
-  { key: 'surge_threshold', label: 'Activity surge above', unit: 'detections' },
-  { key: 'surge_window_min', label: 'Surge window', unit: 'min' },
+const GROUPS = [
+  { id: 'environment', label: 'Temperature & humidity', hint: 'Alert when a trap reads outside these limits.' },
+  { id: 'battery', label: 'Battery', hint: 'Warning first, then critical. Voltage and percentage are checked separately.' },
+  { id: 'surge', label: 'Activity surge', hint: 'Alert when a trap counts more than this many detections within the window.' },
+] as const
+type GroupId = (typeof GROUPS)[number]['id']
+
+const FIELDS: { key: string; label: string; unit: string; group: GroupId }[] = [
+  { key: 'temp_min', label: 'Temperature min', unit: '°C', group: 'environment' },
+  { key: 'temp_max', label: 'Temperature max', unit: '°C', group: 'environment' },
+  { key: 'humidity_min', label: 'Humidity min', unit: '%', group: 'environment' },
+  { key: 'humidity_max', label: 'Humidity max', unit: '%', group: 'environment' },
+  { key: 'battery_critical_v', label: 'Warning below', unit: 'V', group: 'battery' },
+  { key: 'battery_urgent_v', label: 'Critical below', unit: 'V', group: 'battery' },
+  { key: 'battery_critical_pct', label: 'Warning below', unit: '%', group: 'battery' },
+  { key: 'battery_urgent_pct', label: 'Critical below', unit: '%', group: 'battery' },
+  { key: 'surge_threshold', label: 'Surge above', unit: 'detections', group: 'surge' },
+  { key: 'surge_window_min', label: 'Within', unit: 'min', group: 'surge' },
 ]
 
 export default function AlertSettingsCard() {
@@ -27,6 +34,7 @@ export default function AlertSettingsCard() {
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [group, setGroup] = useState<GroupId>('environment')
   const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(savedTimer.current), [])
 
@@ -54,7 +62,9 @@ export default function AlertSettingsCard() {
     for (const [key, raw] of Object.entries(draft)) {
       const next = Number(raw)
       if (raw.trim() === '' || Number.isNaN(next)) {
-        setError(`${key}: not a number`)
+        const f = FIELDS.find((x) => x.key === key)
+        if (f) setGroup(f.group)
+        setError(`${f ? `${f.label} (${f.unit})` : key}: not a number`)
         return
       }
       if (next !== data.values[key]) changes[key] = next
@@ -81,16 +91,36 @@ export default function AlertSettingsCard() {
         </span>
         <span role="status" className="sr-only">{saved ? 'Saved' : ''}</span>
       </div>
-      <p className="text-xs text-gray-500 mb-4">
+      <p className="text-xs text-gray-500 mb-3">
         These apply to everyone and take effect immediately. Personal thresholds can
-        only be stricter than these.
+        only be stricter than these. One save covers all three groups.
       </p>
       {isLoading || !data ? (
         <p className="text-sm text-gray-400 py-4">Loading…</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {FIELDS.filter((f) => f.key in (data.values ?? {})).map((f) => {
+          <div role="tablist" aria-label="Threshold groups" className="flex gap-6 border-b border-gray-100">
+            {GROUPS.map((g) => (
+              <button
+                key={g.id}
+                id={`thr-tab-${g.id}`}
+                type="button"
+                role="tab"
+                aria-selected={group === g.id}
+                aria-controls="thr-panel"
+                onClick={() => setGroup(g.id)}
+                className={`-mb-px border-b-2 pb-2.5 text-sm font-semibold transition-colors ${
+                  group === g.id ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-gray-500 mt-4 mb-3">{GROUPS.find((g) => g.id === group)?.hint}</p>
+          <div id="thr-panel" role="tabpanel" aria-labelledby={`thr-tab-${group}`}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {FIELDS.filter((f) => f.group === group && f.key in (data.values ?? {})).map((f) => {
               const bounds = data.bounds?.[f.key]
               return (
                 <label key={f.key} className="block">
@@ -103,7 +133,7 @@ export default function AlertSettingsCard() {
                     min={bounds?.[0]}
                     max={bounds?.[1]}
                     onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-                    className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full"
+                    className="h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 focus:outline-none focus:border-primary"
                   />
                 </label>
               )

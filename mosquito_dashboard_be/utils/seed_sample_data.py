@@ -8,7 +8,21 @@ day / hour) has something sensible in it:
   * nightly biting peaks (Anopheles) and dawn/dusk peaks (Aedes)
   * diurnal temperature/humidity/light cycles with harmattan and rainy periods
   * solar battery charge/discharge cycles, with the odd flat trap
-  * species/genus/sex/age mix weighted the way a real catch looks
+  * genus/sex mix weighted the way a real catch looks
+
+Every value follows MQTT_Schema_Reference.pdf, so the pages show what a real
+trap produces, gaps included:
+
+  * genus is lowercase anopheles / aedes / culex, plus "mixed" and "unsure";
+    species is the placeholder "<Genus> sp."; age_group is always ""
+  * every detection carries p_mosq, binary_decision (p_mosq >= 0.5),
+    taxon_probs / sex_probs (only the reported key holds a value) and
+    inference_ms; some events are the model's own "not a mosquito"
+  * detection_timestamp is when the event started, the event time when it ended
+  * esp1_link_alive drops for a few hours now and then: the Listener Unit's
+    internal readings go null and no detections arrive while it's down
+  * battery is voltage AND battery_pct; light and rainfall are never sent
+  * received_at is a few seconds after the device time, the odd upload late
 
     uv run python -m utils.seed_sample_data            # add data (refuses if already seeded)
     uv run python -m utils.seed_sample_data --reset    # wipe telemetry first, then seed
@@ -34,6 +48,8 @@ from app.device.models import (
     SensorDeviceReading,
 )
 from app.authentication.models import User, ResearcherRequest  # noqa: F401  (mapper registry)
+from app.trap_counts.models import ManualTrapCount
+from app.trap_counts.routes import _ai_counts
 
 # Deterministic output, so re-seeding gives the same dashboard.
 RNG = random.Random(20260730)
@@ -73,29 +89,72 @@ CLUSTERS = {
     "Northern Belt Study":        "Savannah-zone traps in the Northern and Upper East regions.",
 }
 
-# Species weighted by how often they turn up in a Ghanaian catch.
-SPECIES = [
-    ("Anopheles", "Anopheles gambiae",          0.30),
-    ("Anopheles", "Anopheles funestus",         0.12),
-    ("Anopheles", "Anopheles arabiensis",       0.06),
-    ("Culex",     "Culex quinquefasciatus",     0.24),
-    ("Culex",     "Culex tritaeniorhynchus",    0.05),
-    ("Aedes",     "Aedes aegypti",              0.13),
-    ("Aedes",     "Aedes albopictus",           0.06),
-    ("Mansonia",  "Mansonia africana",          0.04),
-]
-_SPECIES_WEIGHTS = [w for _, _, w in SPECIES]
+# Genus as the model reports it (lowercase), weighted the way a Ghanaian catch
+# looks, plus the model's own "mixed" (several genera in one event) and
+# "unsure". Species is only ever the genus + " sp." placeholder.
+GENERA = [("anopheles", 0.46), ("culex", 0.29), ("aedes", 0.15), ("mixed", 0.03), ("unsure", 0.07)]
+_GENUS_WEIGHTS = [w for _, w in GENERA]
+CLASSIFIED_GENERA = ("anopheles", "aedes", "culex")   # the taxon_probs keys
+
+# Share of events the model calls "not a mosquito" (p_mosq < 0.5).
+NOT_A_MOSQUITO_SHARE = 0.08
+
+
+def _species(genus: str) -> str:
+    return f"{genus.capitalize()} sp." if genus in CLASSIFIED_GENERA else "unsure sp."
+
+
+def _detection(genus: str) -> dict:
+    """Model output for one event, shaped exactly like the MQTT payload."""
+    rejected = RNG.random() < NOT_A_MOSQUITO_SHARE
+    # Not-a-mosquito events are mostly ones the model couldn't place either.
+    if rejected and RNG.random() < 0.6:
+        genus = "unsure"
+    p_mosq = RNG.uniform(0.12, 0.49) if rejected else min(0.99, max(0.5, RNG.gauss(0.86, 0.08)))
+    sex = "female" if RNG.random() < 0.66 else "male"
+    if genus in ("mixed", "unsure") or RNG.random() < 0.05:
+        sex = RNG.choice(["mixed", "unsure"]) if genus == "mixed" else "unsure"
+    taxon = {g: 0 for g in CLASSIFIED_GENERA}
+    if genus in CLASSIFIED_GENERA:
+        taxon[genus] = round(min(0.99, max(0.35, RNG.gauss(0.82, 0.1))), 2)
+    sex_probs = {"male": 0, "female": 0}
+    if sex in sex_probs:
+        sex_probs[sex] = round(min(0.99, max(0.4, RNG.gauss(0.8, 0.1))), 2)
+    return {
+        "species": _species(genus),
+        "genus": genus,
+        "age_group": "",          # not tracked by the pipeline
+        "sex": sex,
+        "p_mosq": round(p_mosq, 2),
+        "binary_decision": p_mosq >= 0.5,
+        "taxon_probs": taxon,
+        "sex_probs": sex_probs,
+        "inference_ms": int(min(400, max(90, RNG.gauss(215, 40)))),
+    }
+
+
+def _received(ts: datetime) -> datetime:
+    """Server arrival: seconds after the device time, the odd buffered upload hours late."""
+    if RNG.random() < 0.01:
+        return ts + timedelta(hours=RNG.uniform(1.5, 8))
+    return ts + timedelta(seconds=RNG.uniform(1, 12))
+
+
+def _battery_pct(volts: float) -> int:
+    """Single-cell lithium profile (3.0-4.2 V), clamped like the firmware."""
+    return max(0, min(100, round((volts - 3.0) / 1.2 * 100)))
+
 
 # Anopheles bite deep at night; Aedes at dawn and dusk; Culex through the
 # evening. Index = hour of day, value = relative catch rate.
-_NIGHT_BITERS = {"Anopheles", "Culex"}
+_NIGHT_BITERS = {"anopheles", "culex"}
 
 
 def _hour_weight(genus: str, hour: int) -> float:
-    if genus in _NIGHT_BITERS:
+    if genus in _NIGHT_BITERS or genus in ("mixed", "unsure"):
         # Peak around 01:00, trough at midday.
         return 0.12 + 0.88 * (0.5 * (1 + math.cos((hour - 1) * math.pi / 12)))
-    # Aedes / Mansonia: twin peaks near 06:00 and 18:00.
+    # Aedes: twin peaks near 06:00 and 18:00.
     dawn = math.exp(-((hour - 6) ** 2) / 6)
     dusk = math.exp(-((hour - 18) ** 2) / 6)
     return 0.08 + 0.92 * max(dawn, dusk)
@@ -150,13 +209,6 @@ def _environment(ts: datetime, lat: float) -> dict:
     )
     pressure_int = pressure_ext + RNG.gauss(0.4, 0.3)
 
-    # Light: zero at night, bell-shaped through the day, dimmed by rain clouds.
-    if 6 <= hour <= 18:
-        light = 980 * math.sin((hour - 6) * math.pi / 12) * (1 - 0.55 * rain)
-        light = max(0.0, light + RNG.gauss(0, 35))
-    else:
-        light = max(0.0, RNG.gauss(1.5, 1.2))
-
     return {
         "external_temperature": round(external_temp, 2),
         "internal_temperature": round(internal_temp, 2),
@@ -164,7 +216,7 @@ def _environment(ts: datetime, lat: float) -> dict:
         "internal_humidity": round(internal_hum, 2),
         "external_pressure": round(pressure_ext, 2),
         "internal_pressure": round(pressure_int, 2),
-        "external_light": round(light, 1),
+        "external_light": None,   # not in the MQTT schema: traps never send it
     }
 
 
@@ -180,34 +232,20 @@ def _battery(ts: datetime, day_index: int, dead_days: set[int]) -> float:
 
 
 def _reading_times(start: datetime, end: datetime) -> list[datetime]:
-    """Coarse history, fine detail near now — so the hour/day views stay dense
-    without carrying minute resolution across a whole year."""
+    """A live trap reports every few minutes, so Data Quality's windows (up to
+    90 days) must never show a gap longer than the 10-minute offline threshold
+    unless the trap was really down. Every 5 min for the last 30 days, every
+    10 min back to 90 days (exactly the threshold: not a silence), then coarse
+    3-hourly history for the year-scale charts."""
     times: list[datetime] = []
-
-    fine_start = end - timedelta(hours=6)     # every 5 min
-    medium_start = end - timedelta(days=3)    # every 10 min
-    hourly_start = end - timedelta(days=30)   # every hour
-
-    cursor = start
-    while cursor < hourly_start:
-        times.append(cursor)
-        cursor += timedelta(hours=3)
-
-    cursor = max(cursor, hourly_start)
-    while cursor < medium_start:
-        times.append(cursor)
-        cursor += timedelta(hours=1)
-
-    cursor = max(cursor, medium_start)
-    while cursor < fine_start:
-        times.append(cursor)
-        cursor += timedelta(minutes=10)
-
-    cursor = max(cursor, fine_start)
-    while cursor <= end:
-        times.append(cursor)
-        cursor += timedelta(minutes=5)
-
+    edges = [start, end - timedelta(days=90), end - timedelta(days=30), end + timedelta(seconds=1)]
+    steps = [timedelta(hours=3), timedelta(minutes=10), timedelta(minutes=5)]
+    for seg_start, seg_end, step in zip(edges, edges[1:], steps):
+        # Each segment starts exactly at its edge, so no gap opens at the switch.
+        cursor = seg_start
+        while cursor < seg_end:
+            times.append(cursor)
+            cursor += step
     return times
 
 
@@ -265,6 +303,39 @@ def _wipe_telemetry(session) -> tuple[int, int]:
     session.execute(delete(SensorDeviceReading))
     session.commit()
     return readings, events
+
+
+SAMPLE_NOTE = "Sample data"  # marks seeded manual counts so a reseed only replaces its own
+
+
+def _seed_manual_counts(session, devices: list[Device], now: datetime) -> int:
+    """Weekly 24-hour collections (07:00 → 07:00) on half the fleet over the
+    last 8 weeks. Staff counts follow the device's own counts for the night with
+    realistic disagreement: ±15% per group, the odd missed or extra mosquito."""
+    session.execute(delete(ManualTrapCount).where(ManualTrapCount.notes == SAMPLE_NOTE))
+    user_id = session.execute(select(User.id).order_by(User.id)).scalars().first()
+    if user_id is None:
+        print("No user to attribute manual counts to; skipping them.")
+        return 0
+    rows = []
+    for device in devices[::2]:
+        for week in range(1, 9):
+            day = (now - timedelta(days=7 * week + RNG.randint(0, 2))).replace(minute=0, second=0, microsecond=0)
+            period_start = day.replace(hour=7)
+            period_end = period_start + timedelta(hours=24)
+            ai_counts = _ai_counts(session, device.id, period_start, period_end)
+            ai_counts.setdefault(("anopheles", "female"), 0)  # always counted, even when none were caught
+            if unsure := ai_counts.pop(None, 0):
+                ai_counts[("other", "unknown")] = unsure  # staff file what the AI can't name here
+            for (genus, sex), ai in ai_counts.items():
+                if sex == "unknown" and RNG.random() < 0.5:
+                    continue  # staff don't always record unsexed specimens
+                manual = max(0, round(ai * RNG.gauss(1.0, 0.15)) + RNG.choice((0, 0, 0, 1, -1)))
+                rows.append({"device_id": device.id, "period_start": period_start, "period_end": period_end,
+                             "genus": genus, "sex": sex, "count": manual, "notes": SAMPLE_NOTE,
+                             "entered_by_user_id": user_id, "created_at": now, "updated_at": now})
+    _bulk_insert(session, ManualTrapCount.__table__, rows)
+    return len(rows)
 
 
 def _bulk_insert(session, table, rows: list[dict], chunk: int = 5_000) -> None:
@@ -328,20 +399,38 @@ def main() -> None:
             dead_days.discard(span_days - 1)
             dead_days.discard(span_days - 2)
 
+            # Gateway <-> Listener link drops (esp1_link_alive false): a few
+            # windows of hours, none in the last two days.
+            link_down: list[tuple[datetime, datetime]] = []
+            for _ in range(RNG.randint(2, 4)):
+                begin = start + timedelta(hours=RNG.uniform(0, max(1, span_days - 2) * 24))
+                link_down.append((begin, begin + timedelta(hours=RNG.uniform(2, 12))))
+
+            def link_alive(ts: datetime) -> bool:
+                return not any(b <= ts < e for b, e in link_down)
+
             # ── Sensor readings ──────────────────────────────────────────────
             for ts in _reading_times(start, now):
                 day_index = (ts - start).days
                 if day_index in dead_days:
                     continue  # trap offline: it reports nothing at all
+                volts = _battery(ts, day_index, dead_days)
+                alive = link_alive(ts)
                 row = {
                     "device_id": device.id,
                     "timestamp": ts,
-                    "battery_voltage": _battery(ts, day_index, dead_days),
+                    "received_at": _received(ts),
+                    "battery_voltage": volts,
+                    "battery_pct": _battery_pct(volts),
+                    "esp1_link_alive": alive,
                     # Traps run at night and are serviced during the day; the
                     # odd daytime reading stays on after a late shutdown.
                     "trap_status": (ts.hour >= 17 or ts.hour < 7) or RNG.random() < 0.05,
                     **_environment(ts, lat),
                 }
+                if not alive:
+                    # Internal readings come from the Listener Unit over that link.
+                    row.update(internal_temperature=None, internal_humidity=None, internal_pressure=None)
                 reading_rows.append(row)
 
             # ── Mosquito detections ──────────────────────────────────────────
@@ -355,7 +444,7 @@ def main() -> None:
                 caught = max(0, int(RNG.gauss(expected, expected * 0.28)))
 
                 for _ in range(caught):
-                    genus, species, _w = RNG.choices(SPECIES, weights=_SPECIES_WEIGHTS, k=1)[0]
+                    genus = RNG.choices(GENERA, weights=_GENUS_WEIGHTS, k=1)[0][0]
                     # Draw an hour from that genus's biting profile.
                     hours = range(24)
                     hour = RNG.choices(
@@ -367,30 +456,25 @@ def main() -> None:
                         second=RNG.randrange(60),
                         microsecond=0,
                     )
-                    if ts > now:
-                        continue
+                    # Event timestamp = when it ENDED; detection_timestamp = started.
+                    ended = ts + timedelta(seconds=RNG.randint(15, 120))
+                    if ended > now or not link_alive(ts):
+                        continue  # no detections while the Listener link is down
 
-                    # Traps attract host-seeking females, so the catch skews
-                    # female; a small share of the catch is not yet mature.
-                    sex = "female" if RNG.random() < 0.68 else "male"
-                    age_group = "adult" if RNG.random() < 0.86 else "juvenile"
-
+                    detection = _detection(genus)
                     event_rows.append({
                         "device_id": device.id,
-                        "timestamp": ts,
+                        "timestamp": ended,
+                        "received_at": _received(ended),
                         "count": 1,
                     })
-                    individual_rows.append({
-                        "detection_timestamp": ts,
-                        "species": species,
-                        "genus": genus,
-                        "age_group": age_group,
-                        "sex": sex,
-                    })
-                    device_total += 1
+                    individual_rows.append({"detection_timestamp": ts, **detection})
+                    # The model's "not a mosquito" events are stored, never counted.
+                    if detection["binary_decision"]:
+                        device_total += 1
 
             totals[device.id] = device_total
-            print(f"  {device.device_uuid}: {device_total:,} detections")
+            print(f"  {device.name}: {device_total:,} mosquitoes counted")
 
         print(f"Inserting {len(reading_rows):,} sensor readings …")
         _bulk_insert(session, SensorDeviceReading.__table__, reading_rows)
@@ -426,6 +510,10 @@ def main() -> None:
             # whole seeded fleet shows offline in the UI.
             device.last_sensor_data_at = last or now
         session.commit()
+
+        n = _seed_manual_counts(session, devices, now)
+        session.commit()
+        print(f"Inserted {n:,} manual trap count rows.")
 
         print(
             "\nDone. "

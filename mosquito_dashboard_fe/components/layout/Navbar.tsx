@@ -1,8 +1,13 @@
 'use client'
 import { Eye, LogIn, Menu } from 'lucide-react'
 import Link from 'next/link'
+import Image from 'next/image'
+import logo from '../../public/images/logo.png'
+import name from '../../public/images/name.png'
 import React from 'react'
 import NotificationBell from '@/components/notifications/NotificationBell'
+import GlobalSearch from '@/components/layout/GlobalSearch'
+import AccountMenu from '@/components/layout/AccountMenu'
 import { useUiStore } from '@/store/uiStore'
 import { useAuthStore } from '@/store/authStore'
 
@@ -12,7 +17,7 @@ function Navbar() {
   const isGuest = useAuthStore((state) => state.isGuest)
 
   return (
-    <header inert={isSidebarOpen} className='w-full h-16 flex items-center font-raleway z-30 flex-row justify-between px-4 fixed top-0 left-0 right-0 bg-white shadow-sm lg:pl-[250px]'>
+    <header inert={isSidebarOpen} className='w-full h-16 flex items-center font-raleway z-30 flex-row justify-between px-4 fixed top-0 left-0 right-0 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.05)] lg:pl-0'>
 
         <div className='flex items-center gap-2 min-w-0 flex-1'>
             {/* Hamburger — mobile only */}
@@ -24,6 +29,15 @@ function Navbar() {
             >
               <Menu size={22} />
             </button>
+            {/* Logo — same width as the sidebar below it, so search lines up with the page content. */}
+            <Link href='/' aria-label='RAPiD-VBP home' className='flex items-center gap-2.5 shrink-0 px-1 lg:px-7 lg:w-[250px]'>
+              <Image src={logo} alt='' width={28} height={24} className='h-auto' priority />
+              <span className='hidden sm:flex flex-col gap-0.5'>
+                <Image src={name} alt='' width={104} height={15} className='h-auto' priority />
+                <span className='text-[10px] leading-none text-gray-500 whitespace-nowrap'>Public Health Intelligence</span>
+              </span>
+            </Link>
+            <GlobalSearch />
 
         </div>
 
@@ -43,7 +57,11 @@ function Navbar() {
             </Link>
           </div>
         ) : (
-          <NotificationBell />
+          <div className='flex items-center shrink-0'>
+            <NotificationBell />
+            <span aria-hidden='true' className='h-8 w-px bg-gray-200 mr-3 sm:mr-4' />
+            <AccountMenu />
+          </div>
         )}
 
     </header>

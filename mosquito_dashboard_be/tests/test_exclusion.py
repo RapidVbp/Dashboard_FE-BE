@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 import app.api_access.auth as api_auth
 import app.device.imports as imports
+from tests.helpers import cover
 from app.api_access.models import ApiKey
 from app.audit.models import AuditAction, AuditLog
 from app.authentication.enums import UserRole
@@ -97,7 +98,7 @@ def world(db_session, make_cluster, make_device, make_user):
     return {
         "own": own, "d": d, "dpub": dpub,
         "good_event": _event(db_session, d, genus="aedes", p_mosq=0.9),
-        "bad_event": _event(db_session, d, genus="culex", sex="male", p_mosq=0.2),
+        "bad_event": _event(db_session, d, genus="culex", sex="male", p_mosq=0.55),
         "pub_event": _event(db_session, dpub),
         "good": _reading(db_session, d, external_temperature=25.0, external_humidity=70.0, battery_voltage=3.5),
         # Newer than "good": the bad value would show as latest if not skipped.
@@ -275,11 +276,12 @@ def test_trap_count_comparison(excluded, db_session):
     row = ManualTrapCount(device_id=d.id, period_start=NOW - timedelta(days=1), period_end=NOW,
                           genus="culex", sex="male", count=1, entered_by_user_id=excluded["admin"].id)
     db_session.add(row)
+    cover(db_session, d, row.period_start, row.period_end)
     db_session.commit()
     [col] = compare_collections(db_session, [(row, d)])
     assert (col.manual_total, col.ai_total) == (1, 0)
     assert all(g.genus != "culex" for g in col.ai_not_counted)
-    assert col.device_reporting is True  # the included reading
+    assert col.device_reporting is True
 
 
 def test_latest_reading_skips_excluded(excluded, db_session):
@@ -384,7 +386,9 @@ def test_export_and_import_round_trip_ignores_exclusion(excluded, client, as_use
         text = _export(client, db_session, excluded["super"], dataset)
         rows = list(csv.DictReader(io.StringIO(text)))
         # received_at / upload were appended after the exclusion pair.
-        assert list(rows[0])[-4:] == ["excluded", "exclusion_reason", "received_at", "upload"]
+        cols = list(rows[0])
+        i = cols.index("excluded")
+        assert cols[i:i + 4] == ["excluded", "exclusion_reason", "received_at", "upload"]
         assert sorted((r["excluded"], r["exclusion_reason"]) for r in rows if r["device_id"] == str(excluded["d"].id)) == [
             ("", ""), ("True", "sensor fault")]
 
@@ -416,7 +420,9 @@ def test_import_batch_delete_does_not_double_subtract_excluded(excluded, client,
     d = excluded["d"]
     as_user(excluded["admin"])
     ts = (NOW - timedelta(days=3)).isoformat() + "Z"
-    header = ",".join(c for c in imports.EXPORT_COLUMNS[imports.MOSQUITO])
+    # The export header up to upload (the model-output columns came later).
+    cols = imports.EXPORT_COLUMNS[imports.MOSQUITO]
+    header = ",".join(cols[:cols.index("upload") + 1])
     text = header + f"\n,{ts},{d.id},,,,,1,{ts},,aedes,,female,,True,ignored,,\n"
     res = client.post("/imports/mosquito-events", content=text.encode(), headers={"Content-Type": "text/csv"})
     assert res.status_code == 200, res.text

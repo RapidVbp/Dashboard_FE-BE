@@ -1,5 +1,5 @@
 """add unregistered_device_sightings — MQTT data from unknown UUIDs was
-silently dropped (TODO.md §1); one upserted row per stray UUID turns that
+silently dropped (API_CHANGES.md §14); one upserted row per stray UUID turns that
 into a visible registration prompt with location prefill.
 
 Revision ID: a3b4c5d6e7f8

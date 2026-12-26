@@ -42,8 +42,8 @@ class DeviceClusterService:
             raise HTTPException(status_code=404, detail="Device cluster not found")
         return DeviceClusterResponse.model_validate(cluster)
 
-    def delete_cluster(self, cluster_id: int) -> None:
-        self.cluster_repository.delete_cluster(cluster_id)
+    def delete_cluster(self, cluster_id: int) -> str:
+        return self.cluster_repository.delete_cluster(cluster_id)
 
     def add_admin_to_cluster(self, cluster_id: int, admin_id: int) -> DeviceClusterResponse:
         cluster = self.cluster_repository.add_admin(cluster_id, admin_id)

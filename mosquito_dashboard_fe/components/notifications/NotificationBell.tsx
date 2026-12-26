@@ -8,7 +8,8 @@ import "react-loading-skeleton/dist/skeleton.css";
 import NotificationItem from "@/components/notifications/NotificationItem";
 import { useMarkAllRead, useMarkRead, useNotifications, useUnreadCount } from "@/hooks/notification";
 import { safeUrl } from "@/lib/url";
-import type { Notification } from "@/queries/notification/notificationQueries";
+import { getNotifications, type Notification } from "@/queries/notification/notificationQueries";
+import { toast } from "@/lib/toast";
 
 const DROPDOWN_PAGE_SIZE = 10;
 
@@ -21,6 +22,7 @@ export default function NotificationBell() {
   const { data: unreadData } = useUnreadCount();
   const unreadCount = unreadData?.count ?? 0;
 
+
   // Only fetch the list while the dropdown is open; the badge polling above
   // keeps the count live on its own.
   const { data, isLoading } = useNotifications(
@@ -32,6 +34,48 @@ export default function NotificationBell() {
 
   const markRead = useMarkRead();
   const markAllRead = useMarkAllRead();
+  const markReadMutate = markRead.mutate;
+
+  // Pop-up for notifications that arrive while the app is open. The unread
+  // count is already polled every 30 s; when it changes, fetch the newest few
+  // and toast any newer than the last one seen. The first load only sets the
+  // baseline, so old notifications don't pop up on sign-in.
+  // ponytail: a read and a new arrival in the same 30 s leave the count equal and
+  // that one pops up at the next change instead; switch to push if that matters.
+  const lastCount = useRef<number | null>(null);
+  const seenId = useRef<number | null>(null);
+  useEffect(() => {
+    if (!unreadData) return;
+    const prev = lastCount.current;
+    lastCount.current = unreadData.count;
+    if (prev !== null && (unreadData.count === prev || seenId.current === null)) return;
+    getNotifications({ sort: "newest" }, { page: 1, page_size: 5 })
+      .then((r) => {
+        const top = r.items[0]?.id ?? 0;
+        if (seenId.current === null) {
+          seenId.current = top;
+          return;
+        }
+        const since = seenId.current;
+        seenId.current = Math.max(since, top);
+        r.items
+          .filter((n) => n.id > since && !n.read_at)
+          .slice(0, 3)
+          .reverse()
+          .forEach((n) =>
+            toast({
+              title: n.title,
+              message: n.body,
+              variant: n.severity === "CRITICAL" || n.severity === "WARNING" ? "error" : n.severity === "SUCCESS" ? "success" : "info",
+              onClick: () => {
+                markReadMutate(n.id);
+                router.push(safeUrl(n.action_url));
+              },
+            })
+          );
+      })
+      .catch(() => {});
+  }, [unreadData, markReadMutate, router]);
 
   // Close on route change (render-phase adjustment — no effect needed).
   const [prevPathname, setPrevPathname] = useState(pathname);
@@ -79,7 +123,7 @@ export default function NotificationBell() {
         className="relative p-2 rounded-md text-gray-700 hover:bg-gray-100 transition-colors"
       >
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M8 19.5455C8.6586 21.0273 10.3784 22 12 22C13.6216 22 15.3414 21.0273 16 19.5455M18 11.1902V8C18 4.68629 15.3137 2 12 2C8.68629 2 6 4.68629 6 8V11.1902C6 12.0239 5.64615 12.8185 5.02647 13.3762L3.91854 14.3733C2.59604 15.5636 3.01797 17.7338 4.69009 18.3419L4.90109 18.4186C9.48681 20.0861 14.5132 20.0861 19.0989 18.4186L19.3099 18.3419C20.982 17.7338 21.404 15.5636 20.0815 14.3733L18.9735 13.3762C18.3539 12.8185 18 12.0239 18 11.1902Z" stroke="#0D0D0D" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M8 19.5455C8.6586 21.0273 10.3784 22 12 22C13.6216 22 15.3414 21.0273 16 19.5455M18 11.1902V8C18 4.68629 15.3137 2 12 2C8.68629 2 6 4.68629 6 8V11.1902C6 12.0239 5.64615 12.8185 5.02647 13.3762L3.91854 14.3733C2.59604 15.5636 3.01797 17.7338 4.69009 18.3419L4.90109 18.4186C9.48681 20.0861 14.5132 20.0861 19.0989 18.4186L19.3099 18.3419C20.982 17.7338 21.404 15.5636 20.0815 14.3733L18.9735 13.3762C18.3539 12.8185 18 12.0239 18 11.1902Z" stroke="#0D0D0D" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
 </svg>
 
         {unreadCount > 0 && (

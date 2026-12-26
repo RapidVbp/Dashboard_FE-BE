@@ -13,6 +13,7 @@ export const useApiKeys = (all = false, filters?: ApiKeyFilters) => {
 export const useCreateApiKey = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "API key created", message: "Copy it now: it won't be shown again." } },
         mutationFn: (data: CreateApiKeyPayload) => createApiKey(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["api-keys"] })
@@ -23,6 +24,7 @@ export const useCreateApiKey = () => {
 export const useRevokeApiKey = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "API key revoked", message: "Apps using it can no longer connect." } },
         mutationFn: (keyId: number) => revokeApiKey(keyId),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["api-keys"] })
@@ -33,6 +35,7 @@ export const useRevokeApiKey = () => {
 export const useRevokeUserKeys = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "API keys revoked", message: "All of this user's keys stopped working." } },
         mutationFn: (userId: number) => revokeUserKeys(userId),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["api-keys"] })

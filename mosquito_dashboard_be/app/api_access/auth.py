@@ -13,9 +13,10 @@ import time
 from datetime import datetime
 from typing import Annotated, Union
 
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api_access.errors import ApiError
 from app.api_access.models import ApiKey, KEY_PREFIX
 from app.authentication.enums import ApprovalStatus
 from app.authentication.schema import UserResponse
@@ -33,32 +34,42 @@ EXPORT_RATE_LIMIT_PER_MIN = 5
 _windows: dict[tuple[str, object], tuple[int, int]] = {}
 
 
-def check_rate_limit(user_id: "int | str", bucket: str, limit: int) -> None:
+def check_rate_limit(user_id: "int | str", bucket: str, limit: int) -> dict:
     """Fixed one-minute window per (bucket, key). 429 above `limit`.
 
     The key is normally the owner's user id; the auth endpoints also key on
-    the client IP string (unauthenticated callers have no user id yet)."""
+    the client IP string (unauthenticated callers have no user id yet).
+    Returns the X-RateLimit-* headers for the caller to send back."""
     now = time.time()
     minute = int(now // 60)
+    reset = max(1, 60 - int(now % 60))
     window_key = (bucket, user_id)
     start, count = _windows.get(window_key, (minute, 0))
     if start != minute:
         start, count = minute, 0
     if count >= limit:
-        raise HTTPException(
-            status_code=429,
-            detail="Rate limit exceeded",
-            headers={"Retry-After": str(max(1, 60 - int(now % 60)))},
+        raise ApiError(
+            429, "rate_limited", "Rate limit exceeded",
+            f"This account may make {limit} of these requests a minute. "
+            f"Wait {reset} s (Retry-After), then retry.",
+            headers={"Retry-After": str(reset), "X-RateLimit-Limit": str(limit),
+                     "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)},
+            anchor="rate-limits",
         )
     _windows[window_key] = (start, count + 1)
+    return {"X-RateLimit-Limit": str(limit), "X-RateLimit-Remaining": str(limit - count - 1),
+            "X-RateLimit-Reset": str(reset)}
 
 
 def _resolve_key(request: Request, session: Session, raw_key: str | None) -> tuple[UserResponse, ApiKey]:
-    if not raw_key or not raw_key.strip().startswith(KEY_PREFIX):
-        raise HTTPException(
-            status_code=401,
-            detail="Missing or malformed API key — pass it in the X-API-Key header",
-        )
+    if not raw_key or not raw_key.strip():
+        raise ApiError(401, "missing_api_key", "No API key was sent",
+                       "Send your key in the X-API-Key header (not in the URL or Authorization).",
+                       anchor="auth")
+    if not raw_key.strip().startswith(KEY_PREFIX):
+        raise ApiError(401, "malformed_api_key", "That is not an API key",
+                       f"Keys start with {KEY_PREFIX}. Copy the whole key you were given at creation.",
+                       anchor="auth")
 
     key = (
         session.query(ApiKey)
@@ -68,7 +79,9 @@ def _resolve_key(request: Request, session: Session, raw_key: str | None) -> tup
     if key is None or key.is_revoked or key.is_expired:
         # One message for all three: don't tell a caller with a stolen key
         # whether it ever existed.
-        raise HTTPException(status_code=401, detail="Invalid, revoked or expired API key")
+        raise ApiError(401, "invalid_api_key", "Invalid, revoked or expired API key",
+                       "Check the key was copied whole. If it was revoked or expired, "
+                       "create a new one under API Access.", anchor="auth")
 
     owner = key.user
     if (
@@ -76,7 +89,9 @@ def _resolve_key(request: Request, session: Session, raw_key: str | None) -> tup
         or not owner.is_active
         or owner.approval_status != ApprovalStatus.APPROVED
     ):
-        raise HTTPException(status_code=401, detail="API key is no longer authorized")
+        raise ApiError(401, "owner_not_authorized", "API key is no longer authorized",
+                       "The account that owns this key is deactivated or not approved. "
+                       "Ask an administrator.", anchor="auth")
 
     # Usage bookkeeping: one indexed UPDATE per request, no read-modify-write.
     session.query(ApiKey).filter(ApiKey.id == key.id).update(
@@ -121,12 +136,13 @@ def _audit_data_read(request: Request, session: Session,
 
 async def get_api_key_principal(
     request: Request,
+    response: Response,
     session: Session = Depends(get_db),
     x_api_key: Annotated[Union[str, None], Header(alias="X-API-Key")] = None,
 ) -> tuple[UserResponse, ApiKey]:
     """Auth + rate limit for the query endpoints."""
     principal = _resolve_key(request, session, x_api_key)
-    check_rate_limit(principal[0].id, "data", DATA_RATE_LIMIT_PER_MIN)
+    response.headers.update(check_rate_limit(principal[0].id, "data", DATA_RATE_LIMIT_PER_MIN))
     _audit_data_read(request, session, principal)
     return principal
 
@@ -136,8 +152,9 @@ async def get_api_key_principal_export(
     session: Session = Depends(get_db),
     x_api_key: Annotated[Union[str, None], Header(alias="X-API-Key")] = None,
 ) -> tuple[UserResponse, ApiKey]:
-    """Auth + the much tighter export rate limit."""
+    """Auth + the much tighter export rate limit. The route copies
+    request.state.rate_limit onto its StreamingResponse."""
     principal = _resolve_key(request, session, x_api_key)
-    check_rate_limit(principal[0].id, "export", EXPORT_RATE_LIMIT_PER_MIN)
+    request.state.rate_limit = check_rate_limit(principal[0].id, "export", EXPORT_RATE_LIMIT_PER_MIN)
     _audit_data_read(request, session, principal)
     return principal

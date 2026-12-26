@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query"
-import { setRowExclusion, type ExclusionKind, createDevice, type CreateDevicePayload, createDeviceCluster, type CreateDeviceClusterPayload, deleteDevice, dismissUnregisteredSighting, updateDevice, type UpdateDevicePayload, updateDeviceCluster, type UpdateDeviceClusterPayload } from "@/actions/deviceMutation"
-import { getDevices, type GetDevicesFilters, getClusters, getClusterById, getDeviceById, getAllSensorReadings, getUnregisteredSightings, type GetAllSensorReadingsFilters } from "@/queries/device/deviceQueries"
+import { setRowExclusion, type ExclusionKind, correctSensorReading, createDevice, type CreateDevicePayload, createDeviceCluster, type CreateDeviceClusterPayload, deleteDevice, dismissUnregisteredSighting, updateDevice, type UpdateDevicePayload, updateDeviceCluster, type UpdateDeviceClusterPayload, deleteDeviceCluster } from "@/actions/deviceMutation"
+import { getDevices, type GetDevicesFilters, getClusters, getClusterById, getDeviceById, getAllSensorReadings, getUnregisteredSightings, type GetAllSensorReadingsFilters, getSensorReadingCorrections } from "@/queries/device/deviceQueries"
 import { getDeviceCharts, type ChartGroupBy } from "@/queries/device/deviceChartsQueries"
 import type { PaginationParams } from "@/lib/pagination"
 
@@ -14,9 +14,12 @@ function getId(value: unknown): string | number | null {
 export const useCreateDevice = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Device added", message: "It will show as online once it starts sending data." } },
         mutationFn: (data: CreateDevicePayload) => createDevice(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["devices"] })
+            // Cluster lists show device counts (and gate cluster delete on them).
+            queryClient.invalidateQueries({ queryKey: ["clusters"] })
         },
     })
 }
@@ -24,9 +27,12 @@ export const useCreateDevice = () => {
 export const useUpdateDevice = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Device updated", message: "Your changes have been saved." } },
         mutationFn: ({ deviceId, data }: { deviceId: string | number, data: UpdateDevicePayload }) => updateDevice(deviceId, data),
         onSuccess: (_, { deviceId }) => {
             queryClient.invalidateQueries({ queryKey: ["devices"] })
+            // Cluster lists show device counts (and gate cluster delete on them).
+            queryClient.invalidateQueries({ queryKey: ["clusters"] })
             queryClient.invalidateQueries({ queryKey: ["device", deviceId] })
         },
     })
@@ -35,6 +41,7 @@ export const useUpdateDevice = () => {
 export const useDeleteDevice = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Device deleted" } },
         mutationFn: (deviceId: string | number) => deleteDevice(deviceId),
         onSuccess: (_, deletedDeviceId) => {
             queryClient.setQueryData(["devices"], (oldData: unknown) => {
@@ -56,6 +63,8 @@ export const useDeleteDevice = () => {
                 return oldData
             })
             queryClient.invalidateQueries({ queryKey: ["devices"] })
+            // Cluster lists show device counts (and gate cluster delete on them).
+            queryClient.invalidateQueries({ queryKey: ["clusters"] })
         },
     })
 }
@@ -63,6 +72,7 @@ export const useDeleteDevice = () => {
 export const useCreateCluster = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Cluster added" } },
         mutationFn: (data: CreateDeviceClusterPayload) => createDeviceCluster(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["clusters"] })
@@ -73,6 +83,7 @@ export const useCreateCluster = () => {
 export const useUpdateCluster = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Cluster updated", message: "Your changes have been saved." } },
         mutationFn: ({ clusterId, data }: { clusterId: string | number, data: UpdateDeviceClusterPayload }) => updateDeviceCluster(clusterId, data),
         onSuccess: (_, { clusterId }) => {
             queryClient.invalidateQueries({ queryKey: ["clusters"] })
@@ -163,6 +174,7 @@ export const useUnregisteredSightings = (enabled: boolean) => {
 export const useDismissSighting = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Sighting dismissed" } },
         mutationFn: (deviceUuid: string) => dismissUnregisteredSighting(deviceUuid),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["devices", "unregistered"] })
@@ -176,14 +188,76 @@ const EXCLUSION_AFFECTED_KEYS = [
     "dashboard", "reports", "model-performance", "trap-counts", "monitoring",
 ]
 
-export const useSetRowExclusion = () => {
+export type ExclusionTarget = { deviceUuid: string; rowId: number }
+
+/** Exclude (reason) or include (null) several rows, one request each so every
+ * row keeps the backend's own scope check, audit entry and count update.
+ * Never throws: returns how many worked and why the others didn't. */
+export const useSetRowsExclusion = () => {
     const queryClient = useQueryClient()
     return useMutation({
-        mutationFn: ({ kind, deviceUuid, rowId, reason }: {
-            kind: ExclusionKind, deviceUuid: string, rowId: number, reason: string | null
-        }) => setRowExclusion(kind, deviceUuid, rowId, reason),
-        onSuccess: () => {
+        meta: { toast: (data, variables) => {
+            const { done, failed } = data as { done: number; failed: string[] }
+            const { reason } = variables as { reason: string | null }
+            const verb = reason === null ? "Included in" : "Excluded from"
+            if (!done && failed.length) return { variant: "error", title: "Nothing changed", message: failed[0] }
+            return {
+                variant: failed.length ? "info" : "success",
+                title: `${verb} analysis`,
+                message: `${done} row${done === 1 ? "" : "s"} updated${failed.length ? `, ${failed.length} failed` : ""}.`,
+            }
+        } },
+        mutationFn: async ({ kind, targets, reason }: { kind: ExclusionKind, targets: ExclusionTarget[], reason: string | null }) => {
+            let done = 0
+            const failed: string[] = []
+            // ponytail: sequential, fine for a page of rows; batch endpoint if bulk grows past ~100.
+            for (const t of targets) {
+                try {
+                    await setRowExclusion(kind, t.deviceUuid, t.rowId, reason)
+                    done++
+                } catch (e) {
+                    failed.push(e instanceof Error ? e.message : String(e))
+                }
+            }
+            return { done, failed }
+        },
+        onSettled: () => {
             for (const key of EXCLUSION_AFFECTED_KEYS) queryClient.invalidateQueries({ queryKey: [key] })
+        },
+    })
+}
+
+
+export const useSensorReadingCorrections = (deviceUuid: string | null | undefined, readingId: number | null | undefined) =>
+    useQuery({
+        queryKey: ["sensor-readings", "corrections", deviceUuid, readingId],
+        queryFn: () => getSensorReadingCorrections(deviceUuid!, readingId!),
+        enabled: !!deviceUuid && readingId != null,
+    })
+
+/** A corrected value feeds every chart and report, like an exclusion. */
+export const useCorrectSensorReading = () => {
+    const queryClient = useQueryClient()
+    return useMutation({
+        meta: { toast: { title: "Reading corrected", message: "The value as received is kept in the history." } },
+        mutationFn: ({ deviceUuid, readingId, ...body }: { deviceUuid: string; readingId: number; changes: Record<string, number | null>; revert: string[]; reason: string }) =>
+            correctSensorReading(deviceUuid, readingId, body),
+        onSettled: () => {
+            for (const key of EXCLUSION_AFFECTED_KEYS) queryClient.invalidateQueries({ queryKey: [key] })
+        },
+    })
+}
+
+export const useDeleteCluster = () => {
+    const queryClient = useQueryClient()
+    return useMutation({
+        meta: { toast: { title: "Cluster deleted" } },
+        mutationFn: (clusterId: number) => deleteDeviceCluster(clusterId),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ["clusters"] })
+            // Its members and admins are now unassigned.
+            queryClient.invalidateQueries({ queryKey: ["users"] })
+            queryClient.invalidateQueries({ queryKey: ["user"] })
         },
     })
 }

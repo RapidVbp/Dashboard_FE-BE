@@ -261,6 +261,14 @@ class TestResearcherRbac:
         login_as(make_user(role=UserRole.SUPER_ADMIN))
         assert client.get("/auth/researcher-requests").status_code == 200
 
+    def test_no_public_apply_endpoint(self, client, make_user):
+        """Self-signup is gone, so is applying: it was unauthenticated and
+        echoed back any user's profile for any user_id."""
+        user = make_user()
+        res = client.post("/auth/researcher-requests", json={"user_id": user.id})
+        assert res.status_code == 405
+        assert user.email not in res.text
+
 
 class TestListFilters:
     """Query params behind the Users / Researcher Requests search + status UI."""
@@ -717,6 +725,41 @@ class TestClusterlessAdminManagesNobody:
         res = client.post("/auth/register", json=self._new_user())
         assert res.status_code == 201
         assert res.json()["cluster_id"] == cluster.id
+        # Asking for ADMIN, or another cluster, is overridden: a plain user here.
+        res = client.post("/auth/register", json={**self._new_user(), "role": "ADMIN",
+                                                  "cluster_id": make_cluster().id})
+        assert res.status_code == 201
+        assert res.json()["role"] == "USER" and res.json()["cluster_id"] == cluster.id
+
+
+class TestAdminNeedsCluster:
+    """Super admin onboards a cluster admin INTO a cluster; one without a
+    cluster could manage nothing."""
+
+    @pytest.fixture(autouse=True)
+    def _no_emails(self, monkeypatch):
+        import app.authentication.routes as auth_routes
+        monkeypatch.setattr(auth_routes, "send_welcome_email", lambda *a, **k: None)
+
+    def _new(self, **over):
+        return {"email": f"adm-{datetime.utcnow().timestamp()}@example.com",
+                "password": "Password1", "first_name": "Aa", "last_name": "Bb", **over}
+
+    def test_create_admin_requires_cluster(self, client, login_as, make_user, make_cluster):
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        assert client.post("/auth/register", json=self._new(role="ADMIN")).status_code == 422
+        cluster = make_cluster()
+        res = client.post("/auth/register", json=self._new(role="ADMIN", cluster_id=cluster.id))
+        assert res.status_code == 201 and res.json()["cluster_id"] == cluster.id
+
+    def test_edit_cannot_leave_admin_without_cluster(self, client, login_as, make_user, make_cluster):
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        loose = make_user()
+        assert client.patch(f"/auth/users/{loose.id}", json={"role": "ADMIN"}).status_code == 422
+        admin = make_user(role=UserRole.ADMIN, cluster_id=make_cluster().id)
+        assert client.patch(f"/auth/users/{admin.id}", json={"cluster_id": None}).status_code == 422
+        # Unrelated edits still work.
+        assert client.patch(f"/auth/users/{admin.id}", json={"first_name": "Kofi"}).status_code == 200
 
 
 class TestAuditEndpoint:
@@ -738,6 +781,36 @@ class TestAuditEndpoint:
         assert only["items"][0]["actor_email"] == "b@x.com"
         assert set(client.get("/audit-logs/actions").json()) >= {
             "LOGIN_FAILED", "DEVICE_CREATED", "ALERT_SETTINGS_UPDATED"}
+
+    def test_more_filters_and_target_types(self, client, login_as, make_user,
+                                                  db_session):
+        from app.audit.recorder import audit
+        audit(db_session, AuditAction.DEVICE_CREATED, actor_user_id=7, actor_email="a@x.com",
+              target_type="device", target_id=12, ip="10.0.0.5", detail={"name": "Ejisu"})
+        audit(db_session, AuditAction.DEVICE_CREATED, actor_user_id=8, actor_email="b@x.com",
+              target_type="device", target_id=13, ip="192.168.1.9")
+        audit(db_session, AuditAction.USER_UPDATED, actor_user_id=7, actor_email="a@x.com",
+              target_type="user", target_id=12, ip="10.0.0.6")
+        # Inserted last but sorts first; no-target row must not leak a None.
+        audit(db_session, AuditAction.CLUSTER_CREATED, target_type="cluster", target_id=3)
+        audit(db_session, AuditAction.LOGIN_FAILED, actor_email="c@x.com")
+
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        total = lambda qs: client.get(f"/audit-logs?{qs}").json()["total"]
+        assert total("target_type=device") == 2
+        assert total("target_type=device&target_id=12") == 1
+        assert total("target_id=12") == 2  # same id, different kinds
+        assert total("ip=10.0.0.5") == 1
+        assert total("ip=10.0.0") == 0  # exact: no near-matches
+        assert total("actor_email=A@X") == 2  # case-insensitive substring
+        audit(db_session, AuditAction.LOGIN_FAILED, actor_email="johnXdoe@x.com")
+        assert total("actor_email=john_doe") == 0  # _ is literal, not a wildcard
+        assert total("actor_user_id=7") == 2
+        assert total("actor_user_id=7&target_type=user") == 1
+        assert client.get("/audit-logs/target-types").json() == ["cluster", "device", "user"]
+
+        login_as(make_user(role=UserRole.ADMIN))
+        assert client.get("/audit-logs/target-types").status_code == 403
 
 
 class TestSelfServiceProfile:
@@ -842,3 +915,73 @@ class TestGlobalTwoFactorSwitch:
         # Back on -> the stored personal flag applies again.
         assert self._put(client, True).status_code == 200
         assert _login(client, admin.email).json()["two_factor_required"] is True
+
+
+class TestAdminSendsPasswordReset:
+    """POST /auth/users/{id}/send-password-reset: the user gets a link, requests
+    their own code on the reset page, and picks their own password."""
+
+    @pytest.fixture(autouse=True)
+    def emails(self, monkeypatch):
+        import app.authentication.routes as auth_routes
+        sent = []
+        monkeypatch.setattr(auth_routes, "send_admin_password_reset_email",
+                            lambda to, first_name, link: sent.append({"to": to, "link": link}))
+        return sent
+
+    def _send(self, client, user_id, **headers):
+        return client.post(f"/auth/users/{user_id}/send-password-reset", headers=headers)
+
+    def test_link_by_email_then_user_requests_code_and_sets_password(
+            self, client, login_as, make_user, db_session, emails, monkeypatch):
+        target = make_user(password=PASSWORD)
+        version = int(target.token_version or 0)
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        res = self._send(client, target.id, origin="http://localhost:3000")
+        assert res.status_code == 200
+        (mail,) = emails
+        assert mail["to"] == target.email
+        assert mail["link"] == "http://localhost:3000/forgot-password?from=admin"
+        assert target.email not in mail["link"]                  # no email in the URL
+        assert AuditAction.PASSWORD_RESET_SENT_BY_ADMIN in _actions(db_session)
+        # Nothing changes until the user acts: old password still works.
+        db_session.refresh(target)
+        assert int(target.token_version or 0) == version
+        assert _login(client, target.email).status_code == 200
+        # The user requests their own code from the reset page…
+        import app.authentication.routes as auth_routes
+        codes = []
+        monkeypatch.setattr(auth_routes, "send_password_reset_otp_email",
+                            lambda to, first_name, otp: codes.append(otp))
+        assert client.post("/auth/forgot-password", json={"email": target.email}).status_code == 200
+        (otp,) = codes
+        # …enters it and chooses a new password.
+        assert client.post("/auth/reset-password", json={"email": target.email, "otp": otp,
+                                                         "new_password": "Fresh-pass9"}).status_code == 200
+        assert _login(client, target.email).status_code == 400
+        assert _login(client, target.email, "Fresh-pass9").status_code == 200
+
+    def test_forged_origin_is_not_used_for_the_link(self, client, login_as, make_user, emails):
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        assert self._send(client, make_user().id, origin="https://evil.example").status_code == 200
+        assert not emails[0]["link"].startswith("https://evil.example")
+
+    def test_cluster_admin_rules(self, client, login_as, make_user, make_cluster):
+        cluster = make_cluster()
+        admin = make_user(role=UserRole.ADMIN, cluster_id=cluster.id)
+        member = make_user(cluster_id=cluster.id)
+        outsider = make_user(cluster_id=make_cluster().id)
+        peer = make_user(role=UserRole.ADMIN, cluster_id=cluster.id)
+        login_as(admin)
+        assert self._send(client, member.id).status_code == 200
+        assert self._send(client, outsider.id).status_code == 404
+        assert self._send(client, peer.id).status_code == 403
+        assert self._send(client, admin.id).status_code == 400  # own: use change password
+
+    def test_refused_for_plain_users_removed_access_and_unknown(self, client, login_as, make_user):
+        target = make_user()
+        login_as(make_user())
+        assert self._send(client, target.id).status_code == 403
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        assert self._send(client, make_user(is_active=False).id).status_code == 400
+        assert self._send(client, 999999).status_code == 404

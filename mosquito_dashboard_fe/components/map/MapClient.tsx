@@ -1,4 +1,4 @@
-import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Popup, ZoomControl, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import "leaflet-defaulticon-compatibility";
 import "leaflet-defaulticon-compatibility/dist/leaflet-defaulticon-compatibility.css";
@@ -24,6 +24,8 @@ export type MapClientProps = {
   embedded?: boolean;
   /** Frame all located devices once, on the first render that has any. */
   fitToDevices?: boolean;
+  /** Where the +/− buttons sit; move them off a corner the page covers. */
+  zoomControlPosition?: L.ControlPosition;
   /** Offer the "Mosquito density" layer toggle (off by default). */
   densityControl?: boolean;
 };
@@ -72,26 +74,26 @@ function buildDeviceIcon({ isActive, selected }: { isActive: boolean; selected: 
   if (cached) return cached;
   const color = isActive ? STATUS_COLORS.active : STATUS_COLORS.inactive;
   const shadow = selected
-    ? `0 2px 14px ${color.glow}`
-    : "0 2px 8px rgba(0,0,0,0.3)";
-  const border = selected ? "3px solid white" : "2px solid white";
+    ? `0 2px 12px ${color.glow}`
+    : "0 1px 5px rgba(0,0,0,0.3)";
+  const border = selected ? "2.5px solid white" : "2px solid white";
   const icon = L.divIcon({
     className: "",
     html: `
       <div style="
-        width: 36px; height: 36px; background: linear-gradient(135deg, ${color.from}, ${color.to});
+        width: 26px; height: 26px; background: linear-gradient(135deg, ${color.from}, ${color.to});
         border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
         border: ${border}; box-shadow: ${shadow};
         display: flex; align-items: center; justify-content: center;
       ">
         <div style="
-          width: 10px; height: 10px; background: white;
+          width: 7px; height: 7px; background: white;
           border-radius: 50%; transform: rotate(45deg);
         "></div>
       </div>`,
-    iconSize: [36, 36],
-    iconAnchor: [18, 36],
-    popupAnchor: [0, -36],
+    iconSize: [26, 26],
+    iconAnchor: [13, 26],
+    popupAnchor: [0, -26],
   });
   _iconCache.set(cacheKey, icon);
   return icon;
@@ -141,7 +143,20 @@ function FitToDevices({ latLngs }: { latLngs: LatLng[] }) {
   return null;
 }
 
-export default function MapClient({ position, zoom, devices = [], selectedDevice, onMarkerClick, flyToLocation, embedded = false, fitToDevices = false, densityControl = false }: MapClientProps) {
+/** Leaflet measures its box once; if the box grows later (grid/flex layout,
+ * a lazy load, a sliding panel) only part of the tiles load and the rest
+ * stays grey. Re-measure whenever the container's size changes. */
+function KeepSized() {
+  const map = useMap();
+  useEffect(() => {
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(map.getContainer());
+    return () => ro.disconnect();
+  }, [map]);
+  return null;
+}
+
+export default function MapClient({ position, zoom, devices = [], selectedDevice, onMarkerClick, flyToLocation, embedded = false, fitToDevices = false, zoomControlPosition = "topleft", densityControl = false }: MapClientProps) {
   const devicesWithLatLng = useMemo(
     () => devices
       .map((device) => ({ device, latLng: getDeviceLatLng(device) }))
@@ -183,7 +198,8 @@ export default function MapClient({ position, zoom, devices = [], selectedDevice
   }, [devices]);
 
   return (
-    <div style={{ position: "relative", height: "100%", width: "100%" }}>
+    // isolation: Leaflet panes use z-index 400–1000; keep them from painting over the app's top bar.
+    <div style={{ position: "relative", height: "100%", width: "100%", isolation: "isolate" }}>
       <div
         className="flex flex-col items-end gap-2"
         style={{
@@ -231,7 +247,10 @@ export default function MapClient({ position, zoom, devices = [], selectedDevice
         scrollWheelZoom={!embedded}
         dragging={!(embedded && L.Browser.mobile)}
         style={{ height: "100%", width: "100%" }}
+        zoomControl={false}
       >
+      <ZoomControl position={zoomControlPosition} />
+      <KeepSized />
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

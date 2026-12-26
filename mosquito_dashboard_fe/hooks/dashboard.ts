@@ -11,10 +11,17 @@ const LIVE_REFETCH_MS = 30_000
 // backend intersects it with the caller's own scope regardless, so passing
 // it for a non-super-admin is harmless, just redundant.
 
-export const useDashboardTotals = (groupBy: DashboardGroupBy, clusterIds?: number[]) => {
+// deviceId scopes the totals to one trap (the sensor detail page); `enabled`
+// lets that page skip the request while "All time" is selected.
+// `range` (naive ISO start/end) replaces groupBy with a custom window.
+export const useDashboardTotals = (groupBy: DashboardGroupBy, clusterIds?: number[], deviceId?: number, enabled = true,
+	range?: { start: string; end: string } | null) => {
 	return useQuery({
-		queryKey: ["dashboard", "totals", groupBy, clusterIds ?? null],
-		queryFn: () => getDashboardData({ totals_group_by: groupBy, cluster_id: clusterIds }),
+		queryKey: ["dashboard", "totals", groupBy, clusterIds ?? null, deviceId ?? null, range ?? null],
+		queryFn: () => getDashboardData(range
+			? { start_date: range.start, end_date: range.end, cluster_id: clusterIds, device_id: deviceId }
+			: { totals_group_by: groupBy, cluster_id: clusterIds, device_id: deviceId }),
+		enabled,
 		select: (data) => data.totals,
 		refetchInterval: LIVE_REFETCH_MS,
 		refetchOnWindowFocus: true,
@@ -96,6 +103,22 @@ export const useHourlyActivity = (groupBy: DashboardGroupBy, clusterIds?: number
 		queryKey: ["dashboard", "hourly_activity", groupBy, clusterIds ?? null],
 		queryFn: () => getDashboardData({ hourly_group_by: groupBy, cluster_id: clusterIds }),
 		select: (data) => data.hourly_activity,
+		refetchInterval: LIVE_REFETCH_MS,
+		refetchOnWindowFocus: true,
+	})
+}
+
+// One trap's genus breakdown and time-of-day activity (sensor detail page),
+// over an exact window: the one the page's other charts were built on, so
+// every total on the tab agrees.
+export const useDeviceBreakdownActivity = (deviceId: number | undefined, start?: string, end?: string) => {
+	return useQuery({
+		queryKey: ["dashboard", "device-breakdown-activity", deviceId ?? null, start ?? null, end ?? null],
+		queryFn: () => getDashboardData({ device_id: deviceId, start_date: start, end_date: end }),
+		select: (data) => ({ breakdown: data.breakdown, hourly: data.hourly_activity }),
+		enabled: deviceId !== undefined && !!start && !!end,
+		// `end` moves forward on every refresh; keep showing the last data meanwhile.
+		placeholderData: (prev) => prev,
 		refetchInterval: LIVE_REFETCH_MS,
 		refetchOnWindowFocus: true,
 	})

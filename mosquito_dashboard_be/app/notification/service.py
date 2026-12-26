@@ -70,6 +70,9 @@ PREFERENCE_GATES: dict[str, set[NotificationType]] = {
     "offline_alerts": {
         NotificationType.DEVICE_OFFLINE,
         NotificationType.DEVICE_ONLINE,
+        # Same kind of fault (a trap that can't do its job), same switch.
+        NotificationType.DETECTION_LINK_DOWN,
+        NotificationType.DETECTION_LINK_RESTORED,
     },
     "admin_alerts": {
         NotificationType.USER_REGISTERED,

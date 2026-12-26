@@ -23,6 +23,9 @@ class NotificationType(StrEnum):
     ACTIVITY_SURGE = "ACTIVITY_SURGE"
     LOW_BATTERY = "LOW_BATTERY"
     TRAP_TRIGGERED = "TRAP_TRIGGERED"
+    # Gateway can't reach the Listener (esp1_link_alive false): online, but not detecting.
+    DETECTION_LINK_DOWN = "DETECTION_LINK_DOWN"
+    DETECTION_LINK_RESTORED = "DETECTION_LINK_RESTORED"
     EXTREME_TEMPERATURE = "EXTREME_TEMPERATURE"
     EXTREME_HUMIDITY = "EXTREME_HUMIDITY"
     SENSOR_MALFUNCTION = "SENSOR_MALFUNCTION"
@@ -59,6 +62,7 @@ HANDLEABLE_TYPES = frozenset({
     NotificationType.ACTIVITY_SURGE,
     NotificationType.LOW_BATTERY,
     NotificationType.TRAP_TRIGGERED,
+    NotificationType.DETECTION_LINK_DOWN,
     NotificationType.EXTREME_TEMPERATURE,
     NotificationType.EXTREME_HUMIDITY,
     NotificationType.SENSOR_MALFUNCTION,

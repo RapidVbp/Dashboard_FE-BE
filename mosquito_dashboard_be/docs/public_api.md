@@ -1,7 +1,10 @@
 # Mosquito Dashboard — Public Data API (v1)
 
-Read-only HTTP API for researchers and external consumers. Interactive
-Swagger reference: `<BASE_URL>/docs` (tag **public-api-v1**).
+Read-only HTTP API for researchers and external systems. The reference for
+consumers is the dashboard's `/api-reference.html` (linked from API Access).
+Swagger (`<BASE_URL>/docs`) is for local development only: docker-compose
+sets `API_DOCS=false`. The backend test `TestDocsMatchApi` fails when a column
+or query parameter is missing from `/api-reference.html`.
 
 `BASE_URL` is the dashboard backend, e.g. `https://api.example.org`.
 
@@ -24,6 +27,9 @@ A key reads exactly the data its owner can see in the dashboard:
 | Super admin | All clusters |
 | Cluster admin / user | Their cluster + public clusters |
 
+A key can also be limited to some of the clusters its owner sees
+(`cluster_ids` when creating it); it never sees more than the owner.
+
 Scope is evaluated live per request — revoking the key, deactivating the
 owner, or changing their cluster takes effect immediately.
 
@@ -32,7 +38,7 @@ owner, or changing their cluster takes effect immediately.
 | Endpoint | Data | Pagination |
 |---|---|---|
 | `GET /api/v1/sensor-readings` | Environmental sensor readings incl. `battery_pct` (0-100) (with device context) and the `excluded` flag | Cursor |
-| `GET /api/v1/mosquito-events` | Mosquito detections incl. species/genus/sex/age, model confidence `p_mosq` (raw 0-1) and the `excluded` flag | Cursor |
+| `GET /api/v1/mosquito-events` | Mosquito events incl. species/genus/sex/age, the trap model's output (`p_mosq`, `binary_decision`, probabilities), `is_mosquito` and the `excluded` flag | Cursor |
 | `GET /api/v1/devices` | Device metadata & location | Page |
 | `GET /api/v1/clusters` | Clusters visible to your key | Page |
 | `GET /api/v1/export` | Full filtered dataset as CSV / JSONL stream | — (streams) |
@@ -44,7 +50,8 @@ owner, or changing their cluster takes effect immediately.
 | `device_id` | readings, events, export | Integer `Device.id` (the `id` column of `/devices`). Repeatable: `?device_id=1&device_id=2` |
 | `cluster_id` | all | Repeatable; intersected with your scope (out-of-scope ids yield nothing) |
 | `region` | all | Repeatable region name filter |
-| `start_date` / `end_date` | readings, events, export | Inclusive UTC bounds, ISO-8601 (`2026-01-31T00:00:00`) |
+| `start_date` / `end_date` | readings, events, export | Inclusive bounds on the trap's `timestamp`, ISO-8601. No offset = UTC; `Z` or `+01:00` are converted to UTC |
+| `updated_since` | readings, events, export | Rows that reached the server, or that an admin changed (excluded, included, corrected), at or after this time (see [Keeping a copy in sync](#keeping-a-copy-in-sync)) |
 | `fields` | all | Comma-separated column subset, e.g. `fields=timestamp,species` |
 | `order` | readings, events | `asc` or `desc` by timestamp (default `desc`) |
 | `limit` | readings, events | Rows per page, 1–500 (default 100) |
@@ -75,6 +82,28 @@ see a row twice or skip one while walking.
 { "items": [ … ], "total": 42, "page": 1, "page_size": 100, "total_pages": 1 }
 ```
 
+## Keeping a copy in sync
+
+Traps store data while offline and upload it later, sometimes days later,
+and admins can exclude or correct stored rows. A pull that asks for
+"`timestamp` after my last pull" misses both. Use `updated_since`, which
+matches rows that arrived (`received_at`) or were changed (`changed_at`,
+internal) at or after the given time:
+
+1. **Backfill once** with `start_date`/`end_date` (or `/export`). This is
+   also the only way to get rows without an arrival time (`received_at`
+   null: CSV imports and rows stored before arrival was recorded) until an
+   admin changes them.
+2. **Each run**, note the current UTC time *before* you start, request
+   `updated_since=<the time you noted last run>`, and walk every page.
+   Save the noted time for next run.
+3. **Upsert by `id`**: the windows overlap slightly, so a row can come twice.
+
+**Counting mosquitoes:** the trap's model can report an event and still
+decide it was not a mosquito (`binary_decision` false). The dashboard counts
+only rows with `is_mosquito` true and `excluded` not true. Apply the same
+two filters and your totals match the dashboard.
+
 ## Examples
 
 Walk a month of readings for two devices, temperature only:
@@ -88,7 +117,7 @@ Female Aedes detections:
 
 ```bash
 curl -H "X-API-Key: $KEY" \
-  "$BASE/api/v1/mosquito-events?genus=aedes&sex=F"
+  "$BASE/api/v1/mosquito-events?genus=aedes&sex=female"
 ```
 
 Download a full year of events as CSV (streams — works for millions of rows):
@@ -147,7 +176,7 @@ while True:
   drop them before your own analysis (e.g. `excluded != True`). The CSV
   import accepts these columns but ignores them: imported rows are always
   included, and files without them still import.
-- `received_at` and `upload` are the LAST two columns of sensor-readings and
+- `received_at` and `upload` follow the exclusion pair in sensor-readings and
   mosquito-events (in the list endpoints too). Devices store readings while
   offline and upload them later: `received_at` is the server UTC time the row
   arrived, and `upload` is `on time`, `late` (arrived more than 1 hour after
@@ -156,6 +185,14 @@ while True:
   the arrival time was not measured (CSV imports, rows stored before this was
   recorded, messages without a device timestamp). The CSV import accepts these
   columns but ignores them.
+- mosquito-events then ends with the trap model's output:
+  `binary_decision` (true/false, blank on older firmware), `is_mosquito`
+  (the dashboard's counting rule: `binary_decision`, else `p_mosq` ≥ 0.5,
+  else true), `taxon_probs` and `sex_probs` (JSON objects of class →
+  probability; JSON text in CSV) and `inference_ms`. The CSV import reads
+  `binary_decision` and ignores the other four.
+- `external_light` is always blank: the trap has no light sensor. The column
+  stays so existing CSV readers keep their column positions.
 
 ## Rate limits
 
@@ -166,18 +203,47 @@ Limits are per account (owner of the key — additional keys don't add budget):
 | Query endpoints | 120 requests/min |
 | Export | 5 exports/min, max 2 running at once |
 
-Exceeding a limit returns `429` with a `Retry-After` header (seconds).
+Every response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and
+`X-RateLimit-Reset` (seconds until the minute resets). Over the limit:
+`429 rate_limited` with `Retry-After` (seconds).
 
 ## Errors
 
-Errors are JSON: `{ "detail": "message" }`.
+Every `/api/v1` error has the same body. Branch on `error.code`; show
+`message` and `hint` to a person; quote `request_id` (also the
+`X-Request-ID` header) when asking for help. `detail` repeats the message
+for clients written for the old `{ "detail": "..." }` shape.
 
-| Status | Meaning |
-|---|---|
-| 401 | Missing/invalid/revoked/expired key, or owner no longer active/approved |
-| 404 | Unknown route |
-| 422 | Invalid parameter (bad date, unknown `fields`/`sort` value, bad cursor, limit > 500) |
-| 429 | Rate limit or concurrent-export cap hit (see `Retry-After`) |
+```json
+{
+  "detail": "Invalid, revoked or expired API key",
+  "error": {
+    "status": 401,
+    "code": "invalid_api_key",
+    "message": "Invalid, revoked or expired API key",
+    "hint": "Check the key was copied whole. If it was revoked or expired, create a new one under API Access.",
+    "docs": "https://<dashboard>/api-reference.html#auth",
+    "request_id": "3f9c0d6e2b7a41c8"
+  }
+}
+```
+
+| Status | Code | When |
+|---|---|---|
+| 401 | `missing_api_key` | No `X-API-Key` header |
+| 401 | `malformed_api_key` | Header isn't an `mk_…` key |
+| 401 | `invalid_api_key` | Unknown, revoked or expired key |
+| 401 | `owner_not_authorized` | Key owner deactivated or not approved |
+| 404 | `not_found` | No such endpoint |
+| 405 | `method_not_allowed` | Anything but GET |
+| 422 | `invalid_parameter` | Bad type/range; `error.errors` lists `{parameter, message, value}` (the key is never echoed) |
+| 422 | `unknown_field` | `fields` names a column that doesn't exist |
+| 422 | `invalid_cursor` | Cursor changed or truncated |
+| 429 | `rate_limited` | Per-minute limit hit (see `Retry-After`) |
+| 429 | `export_busy` | Two exports already running |
+| 500 | `internal_error` | Server fault; logged with the `request_id` |
+
+Other paths (the dashboard's own API) keep FastAPI's default error bodies.
 
 Requesting an out-of-scope `cluster_id` is **not** an error — it simply
 yields no rows (the API never confirms whether such a cluster exists).

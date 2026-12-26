@@ -4,6 +4,10 @@ import React, { useId, useState } from "react";
 import { Check, Copy, KeyRound, Loader2, TriangleAlert, X } from "lucide-react";
 import Modal from "./Modal";
 import { useCreateApiKey } from "@/hooks/apiKeys";
+import { useQuery } from "@tanstack/react-query";
+import MultiSelectDropdown from "@/components/filters/MultiSelectDropdown";
+import { getClusters } from "@/queries/device/deviceQueries";
+import { fetchAllPages } from "@/lib/pagination";
 
 interface CreateApiKeyModalProps {
   isOpen: boolean;
@@ -15,8 +19,17 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
   const createMutation = useCreateApiKey();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [expiresInDays, setExpiresInDays] = useState("");
+  // A key given to an outside system should not live forever by default.
+  const [expiresInDays, setExpiresInDays] = useState("365");
   const [copied, setCopied] = useState(false);
+  // Empty = the key sees every cluster its owner sees.
+  const [clusterIds, setClusterIds] = useState<string[]>([]);
+  // Same query (and cache) as the Device Clusters page: only visible clusters.
+  const { data: clusters = [] } = useQuery({
+    queryKey: ["clusters", "all"],
+    queryFn: () => fetchAllPages<{ id: number; name: string; public?: boolean }>(getClusters),
+    enabled: isOpen,
+  });
 
   const created = createMutation.data;
   const isPending = createMutation.isPending;
@@ -27,7 +40,8 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
     createMutation.reset();
     setName("");
     setDescription("");
-    setExpiresInDays("");
+    setExpiresInDays("365");
+    setClusterIds([]);
     setCopied(false);
     onClose();
   };
@@ -39,6 +53,7 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
       name: name.trim(),
       description: description.trim() || undefined,
       expires_in_days: Number.isFinite(days) && days > 0 ? days : undefined,
+      cluster_ids: clusterIds.length ? clusterIds.map(Number) : undefined,
     });
   };
 
@@ -56,7 +71,9 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
   return (
     // Once the key is revealed, Escape or a stray backdrop click must NOT close
     // the modal: this is the only time the key is ever visible.
-    <Modal open={isOpen} onClose={close} dismissable={!isPending && !created} labelledBy={titleId}>
+    <Modal open={isOpen} onClose={close} dismissable={!isPending && !created} labelledBy={titleId}
+      // The cluster list drops below the form; a native <dialog> would clip it.
+      className="max-w-md overflow-visible">
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-3">
           <div className="flex items-center gap-3">
@@ -132,7 +149,7 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
                   minLength={2}
                   maxLength={100}
                   placeholder="e.g. Malaria research 2026"
-                  className="w-full py-2.5 px-3 border border-gray-300 text-sm rounded-lg focus:border-primary focus:outline-none focus:ring-0"
+                  className="h-9 w-full px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 placeholder:text-gray-400 focus:outline-none focus:border-primary"
                 />
               </div>
 
@@ -146,23 +163,41 @@ export default function CreateApiKeyModal({ isOpen, onClose }: CreateApiKeyModal
                   onChange={(e) => setDescription(e.target.value)}
                   maxLength={255}
                   placeholder="What will this key be used for?"
-                  className="w-full py-2.5 px-3 border border-gray-300 text-sm rounded-lg focus:border-primary focus:outline-none focus:ring-0"
+                  className="h-9 w-full px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 placeholder:text-gray-400 focus:outline-none focus:border-primary"
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 font-raleway mb-1.5">
-                  Expires in (days)
+                  Expires after
                 </label>
-                <input aria-label="Expires in (days)"
-                  type="number"
+                <select aria-label="Expires after"
                   value={expiresInDays}
                   onChange={(e) => setExpiresInDays(e.target.value)}
-                  min={1}
-                  max={3650}
-                  placeholder="Leave empty for no expiry"
-                  className="w-full py-2.5 px-3 border border-gray-300 text-sm rounded-lg focus:border-primary focus:outline-none focus:ring-0"
+                  className="h-9 w-full px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:border-primary"
+                >
+                  <option value="30">30 days</option>
+                  <option value="90">90 days</option>
+                  <option value="180">6 months</option>
+                  <option value="365">1 year</option>
+                  <option value="">Never (not recommended)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 font-raleway mb-1.5">
+                  Limit to clusters <span className="font-normal text-gray-400">(optional)</span>
+                </label>
+                <MultiSelectDropdown
+                  label="Clusters"
+                  options={clusters.map((c) => ({ value: String(c.id), label: c.name, description: c.public ? "Public" : undefined }))}
+                  selected={clusterIds}
+                  onChange={setClusterIds}
+                  emptyText="No clusters"
                 />
+                <p className="text-xs text-gray-500 mt-1.5">
+                  Give a partner system only the clusters it needs. Leave empty for everything you can see.
+                </p>
               </div>
 
               {createMutation.isError && (

@@ -1,5 +1,5 @@
 from app.core.database import Base
-from sqlalchemy import Enum, Integer, String, DateTime, Boolean, Float, JSON, ForeignKey, Table, Column, Index, select, and_
+from sqlalchemy import Enum, Integer, String, DateTime, Boolean, Float, JSON, ForeignKey, Table, Column, Index, select, and_, or_, exists
 from sqlalchemy.orm import relationship, mapped_column, Mapped
 from datetime import datetime
 from app.authentication.enums import DeviceStatus
@@ -140,7 +140,7 @@ class Device(Base):
 
 
 class UnregisteredDeviceSighting(Base):
-    """A UUID that published MQTT data without being registered (TODO.md §1).
+    """A UUID that published MQTT data without being registered (API_CHANGES.md §14).
 
     One row per stray UUID, upserted per message — turns the silent drop into
     a visible prompt. The last payload (truncated) and the parsed GPS fix are
@@ -222,7 +222,11 @@ class SensorDeviceReading(Base):
     # Server UTC time the row arrived over MQTT from the device. NULL = not
     # measured: rows from before this column existed, CSV imports, manual HTTP
     # posts, and MQTT messages without a usable device timestamp. Never backfilled.
-    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    # Last time an admin changed this stored row (exclude/include, or a value
+    # correction). NULL = never changed. The public API's updated_since uses
+    # it so a third party's copy picks up those changes too.
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     # Admin exclusion (flag only — values are never altered or deleted).
     # NULL excluded_at = included. Excluded rows stay listed/exported with the
     # flag but are left out of every analysis (ANALYSIS_* filters below).
@@ -234,6 +238,26 @@ class SensorDeviceReading(Base):
 
     def __repr__(self):
         return f"SensorDeviceReading(id={self.id}, device_id={self.device_id}, timestamp={self.timestamp}, external_temperature={self.external_temperature}, internal_temperature={self.internal_temperature}, external_humidity={self.external_humidity}, internal_humidity={self.internal_humidity}, internal_pressure={self.internal_pressure}, external_light={self.external_light}, battery_voltage={self.battery_voltage}, trap_status={self.trap_status})"
+
+
+class SensorReadingCorrection(Base):
+    """One field change on a sensor reading (authorised correction). The
+    reading row holds the CURRENT value, so every chart/report/export uses it;
+    the value as received lives here: original_value of a field's FIRST row.
+    Rows are append-only — a revert is another row back to that original."""
+    __tablename__ = "sensor_reading_corrections"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    reading_id: Mapped[int] = mapped_column(
+        ForeignKey("sensor_device_readings.id", ondelete="CASCADE"), index=True)
+    field: Mapped[str] = mapped_column(String(40))
+    # Value before / after THIS change. NULL = no reading (never a fake 0).
+    original_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    corrected_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reason: Mapped[str] = mapped_column(String(500))
+    corrected_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    corrected_by_email: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    corrected_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 
@@ -256,7 +280,11 @@ class MosquitoEvent(Base):
     # Set only on rows created by a CSV import (NULL = sent by the device).
     import_batch_id: Mapped[int | None] = mapped_column(ForeignKey("data_imports.id"), nullable=True, index=True)
     # Server UTC receive time; NULL = not measured (see SensorDeviceReading).
-    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    # Last time an admin changed this stored row (exclude/include, or a value
+    # correction). NULL = never changed. The public API's updated_since uses
+    # it so a third party's copy picks up those changes too.
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     # Admin exclusion — see SensorDeviceReading.
     excluded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     excluded_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -278,6 +306,10 @@ class MosquitoEvent(Base):
     @property
     def cluster_id(self):
         return self.device.cluster_id if self.device else None
+
+    @property
+    def device_name(self):
+        return self.device.name if self.device else None
 
     def __repr__(self):
         return f"MosquitoBatch(id={self.id}, device_id={self.device_id})"
@@ -325,7 +357,38 @@ LIVE_MOSQUITO_EVENT = MosquitoEvent.is_test.is_(False)
 # LIVE_* alone is for row listings/exports (which show the exclusion flag),
 # the import duplicate check, data quality and device-health checks.
 ANALYSIS_SENSOR_READING = and_(LIVE_SENSOR_READING, SensorDeviceReading.excluded_at.is_(None))
-ANALYSIS_MOSQUITO_EVENT = and_(LIVE_MOSQUITO_EVENT, MosquitoEvent.excluded_at.is_(None))
+# The trap's model can report an event and still decide it was NOT a mosquito
+# (binary_decision false). Those rows are kept and listed, but are never
+# counted as detections. Rows without binary_decision (older firmware, CSV
+# imports) fall back to the same threshold the firmware uses: p_mosq < 0.5.
+# Unknown on both = counted, as before.
+NOT_A_MOSQUITO_THRESHOLD = 0.5
+def _rejected(R):
+    return or_(R.binary_decision.is_(False),
+               and_(R.binary_decision.is_(None), R.p_mosq.isnot(None),
+                    R.p_mosq < NOT_A_MOSQUITO_THRESHOLD))
+
+
+REJECTED_READING = _rejected(MosquitoIndividualReading)
+
+
+def is_rejected(binary_decision, p_mosq) -> bool:
+    """Python twin of REJECTED_READING, for ingest-time counting."""
+    if binary_decision is not None:
+        return binary_decision is False
+    return p_mosq is not None and p_mosq < NOT_A_MOSQUITO_THRESHOLD
+
+
+# Correlated NOT EXISTS so it works in any query on MosquitoEvent, joined or
+# not; an alias keeps it from correlating away when the outer query already
+# joins the readings table.
+_R = MosquitoIndividualReading.__table__.alias()
+MOSQUITO_DETECTION = ~exists().where(_R.c.batch_id == MosquitoEvent.id, _rejected(_R.c))
+
+# Live, not excluded, any model decision — only Model Performance uses this,
+# because it reports on the rejected events too.
+ANALYSIS_ANY_MOSQUITO_EVENT = and_(LIVE_MOSQUITO_EVENT, MosquitoEvent.excluded_at.is_(None))
+ANALYSIS_MOSQUITO_EVENT = and_(ANALYSIS_ANY_MOSQUITO_EVENT, MOSQUITO_DETECTION)
 
 # Device-state filters: rows the device itself sent (not CSV-imported). Imported
 # rows are real data for charts/exports, but must never drive live state —

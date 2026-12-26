@@ -1,4 +1,5 @@
 import os
+from html import escape as html_escape
 import resend
 from dotenv import load_dotenv
 
@@ -96,15 +97,7 @@ def _researcher_request_email_html(first_name: str) -> str:
 """
 
 
-def _researcher_approved_email_html(first_name: str, cluster_uuid: str | None = None) -> str:
-    credentials_html = ""
-    if cluster_uuid:
-        credentials_html = f"""
-              <div style="margin: 28px 0 0; padding: 18px; border: 1px solid #E4E4E7; border-radius: 10px; background-color: #F8FAFC;">
-                <p style="margin: 0 0 10px; color: #000000; font-size: 14px; font-weight: 700;">Your cluster details</p>
-                <p style="margin: 0; color: #000000; font-size: 14px; line-height: 1.6;"><strong>Cluster UUID:</strong> <span style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;">{cluster_uuid}</span></p>
-              </div>
-"""
+def _researcher_approved_email_html(first_name: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -127,7 +120,7 @@ def _researcher_approved_email_html(first_name: str, cluster_uuid: str | None = 
             <td style="padding: 40px;">
               <p style="margin: 0 0 16px; color: #000000; font-size: 18px; font-weight: 600;">Hi {first_name},</p>
               <p style="margin: 0 0 24px; color: #000000; font-size: 16px; line-height: 1.6;">Great news! Your researcher request has been <strong>approved</strong>. You now have full researcher access to the Mosquito Surveillance Dashboard.</p>
-              {credentials_html}
+              
               <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 0;">
                 <tr>
                   <td style="background-color: #1565C0; border-radius: 8px;">
@@ -269,9 +262,9 @@ def send_researcher_request_email(to: str, first_name: str) -> None:
     )
 
 
-def send_researcher_approved_email(to: str, first_name: str, cluster_uuid: str | None = None) -> None:
+def send_researcher_approved_email(to: str, first_name: str) -> None:
     """Send a notification email when a researcher request is approved."""
-    html = _researcher_approved_email_html(first_name, cluster_uuid=cluster_uuid)
+    html = _researcher_approved_email_html(first_name)
     send_email(
         to=to,
         subject="Researcher Request Approved",
@@ -325,3 +318,32 @@ def send_two_factor_code_email(to: str, first_name: str, code: str) -> None:
         subject="Your Sign-in Code",
         body=_two_factor_code_email_html(first_name, code),
     )
+
+
+def send_admin_password_reset_email(to: str, first_name: str, link: str) -> None:
+    """An admin asked this user to reset their password: a link to the reset
+    page, where they request their own code. No code or email in the link."""
+    name = html_escape(first_name or "there")
+    href = html_escape(link, quote=True)
+    body = f"""<!DOCTYPE html>
+<html lang="en"><body style="margin:0; padding:40px 20px; background-color:#E4E4E7; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px; background:#ffffff; border-radius:12px; overflow:hidden;">
+      <tr><td style="background:linear-gradient(135deg, #1565C0 0%, #2196F3 100%); padding:28px 40px; text-align:center;">
+        <h1 style="margin:0; color:#ffffff; font-size:22px;">Mosquito Dashboard</h1>
+        <p style="margin:8px 0 0; color:rgba(255,255,255,0.9); font-size:14px;">Reset your password</p>
+      </td></tr>
+      <tr><td style="padding:32px 40px; color:#111827; font-size:15px; line-height:1.6;">
+        <p style="margin:0 0 16px;">Hi {name},</p>
+        <p style="margin:0 0 24px;">An administrator asked you to reset your password. Open the reset page and enter
+        your email: we'll send you a 6-digit code, and then you choose your new password.</p>
+        <div style="text-align:center; margin:0 0 24px;">
+          <a href="{href}" style="display:inline-block; background:#1565C0; color:#ffffff; text-decoration:none; font-weight:600; padding:12px 24px; border-radius:8px;">Reset my password</a>
+        </div>
+        <p style="margin:0; color:#6b7280; font-size:13px;">Your current password keeps working until you set a new one.
+        If you didn't expect this, contact your administrator.</p>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body></html>"""
+    send_email(to=to, subject="Reset your Mosquito Dashboard password", body=body)

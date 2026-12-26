@@ -8,11 +8,11 @@ keyset pagination, and streaming-friendly statements.
 """
 import base64
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, Sequence
 
-from fastapi import HTTPException
-from sqlalchemy import Select, case, select, tuple_
+from app.api_access.errors import ApiError
+from sqlalchemy import Select, case, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.authentication.schema import UserResponse
@@ -25,6 +25,7 @@ from app.device.models import (
     SensorDeviceReading,
     LIVE_MOSQUITO_EVENT,
     LIVE_SENSOR_READING,
+    REJECTED_READING,
 )
 from app.device.late_upload import upload_status_sql
 
@@ -82,6 +83,15 @@ MOSQUITO_EVENT_COLUMNS = {
     "exclusion_reason": MosquitoEvent.exclusion_reason,
     "received_at": MosquitoEvent.received_at,  # as for sensor readings
     "upload": upload_status_sql(MosquitoEvent.timestamp, MosquitoEvent.received_at),
+    # Appended after upload. The trap's model output: binary_decision false
+    # means it decided the event was NOT a mosquito. is_mosquito applies the
+    # dashboard's own counting rule (binary_decision, else p_mosq >= 0.5,
+    # else counted), so totals built from is_mosquito match the dashboard.
+    "binary_decision": MosquitoIndividualReading.binary_decision,
+    "is_mosquito": case((REJECTED_READING, False), else_=True),
+    "taxon_probs": MosquitoIndividualReading.taxon_probs,
+    "sex_probs": MosquitoIndividualReading.sex_probs,
+    "inference_ms": MosquitoIndividualReading.inference_ms,
 }
 
 DEVICE_COLUMNS = {
@@ -119,7 +129,8 @@ DEVICE_SORT_COLUMNS = {
 # ── Scope ────────────────────────────────────────────────────────────────────
 
 def resolve_scope(
-    session: Session, user: UserResponse, requested_cluster_ids: Optional[Sequence[int]]
+    session: Session, user: UserResponse, requested_cluster_ids: Optional[Sequence[int]],
+    key_cluster_ids: Optional[Sequence[int]] = None,
 ) -> Optional[set[int]]:
     """Intersect an optional requested cluster filter with the caller's scope.
 
@@ -129,6 +140,11 @@ def resolve_scope(
     never falls back to their full visible scope.
     """
     visible = visible_cluster_ids(session, user)
+    if key_cluster_ids is not None:
+        # A key limited to some clusters: never wider than its owner's view,
+        # and re-checked every request (a lost cluster drops out at once).
+        limit = set(key_cluster_ids)
+        visible = limit if visible is None else (visible & limit)
     if requested_cluster_ids:
         requested = set(requested_cluster_ids)
         return requested if visible is None else (visible & requested)
@@ -151,10 +167,9 @@ def parse_fields(fields: Optional[str], columns: dict) -> list[str]:
     requested = {f.strip() for f in fields.split(",") if f.strip()}
     unknown = requested - columns.keys()
     if unknown:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unknown fields: {', '.join(sorted(unknown))}. "
-                   f"Available: {', '.join(columns.keys())}",
+        raise ApiError(
+            422, "unknown_field", f"Unknown fields: {', '.join(sorted(unknown))}",
+            f"Available fields: {', '.join(columns.keys())}.", anchor="parameters",
         )
     return [name for name in columns if name in requested]
 
@@ -171,9 +186,12 @@ def encode_cursor(ts: datetime, row_id: int) -> str:
 def decode_cursor(cursor: str) -> tuple[datetime, int]:
     try:
         ts_raw, id_raw = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
-        return datetime.fromisoformat(ts_raw), int(id_raw)
+        return to_utc_naive(datetime.fromisoformat(ts_raw)), int(id_raw)
     except (ValueError, UnicodeDecodeError):
-        raise HTTPException(status_code=422, detail="Invalid cursor")
+        raise ApiError(422, "invalid_cursor", "Invalid cursor",
+                       "Pass next_cursor from the previous page exactly as received, "
+                       "with the same filters, or leave cursor out to start again.",
+                       anchor="pagination")
 
 
 def apply_keyset(stmt: Select, ts_col, id_col, order: str, cursor: Optional[str]) -> Select:
@@ -193,6 +211,31 @@ def apply_keyset(stmt: Select, ts_col, id_col, order: str, cursor: Optional[str]
 
 # ── Statement builders ───────────────────────────────────────────────────────
 
+def to_utc_naive(value: Optional[datetime]) -> Optional[datetime]:
+    """Stored times are naive UTC. A caller's `...+02:00` or `...Z` is shifted
+    to UTC first, so the bound means the same instant whatever zone they send."""
+    if value is None or value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _time_filters(stmt: Select, model, start_date, end_date, updated_since) -> Select:
+    start_date, end_date, updated_since = map(to_utc_naive, (start_date, end_date, updated_since))
+    if start_date:
+        stmt = stmt.where(model.timestamp >= start_date)
+    if end_date:
+        stmt = stmt.where(model.timestamp <= end_date)
+    if updated_since:
+        # Incremental sync: rows that ARRIVED since the caller's last pull
+        # (including late uploads stamped days earlier) or that an admin
+        # CHANGED since (excluded/included, value corrected). Rows with no
+        # arrival time (CSV imports, pre-tracking rows) match only once
+        # changed: backfill those once with start_date/end_date.
+        stmt = stmt.where(or_(model.received_at >= updated_since,
+                              model.changed_at >= updated_since))
+    return stmt
+
+
 def sensor_readings_stmt(
     allowed: Optional[set[int]],
     field_names: list[str],
@@ -200,6 +243,7 @@ def sensor_readings_stmt(
     regions: Optional[Sequence[str]] = None,
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
+    updated_since: Optional[datetime] = None,
 ) -> Select:
     stmt = (
         select(*[SENSOR_READING_COLUMNS[f] for f in field_names])
@@ -211,11 +255,7 @@ def sensor_readings_stmt(
         stmt = stmt.where(Device.id.in_(device_ids))
     if regions:
         stmt = stmt.where(Device.region.in_(regions))
-    if start_date:
-        stmt = stmt.where(SensorDeviceReading.timestamp >= start_date)
-    if end_date:
-        stmt = stmt.where(SensorDeviceReading.timestamp <= end_date)
-    return stmt
+    return _time_filters(stmt, SensorDeviceReading, start_date, end_date, updated_since)
 
 
 def mosquito_events_stmt(
@@ -229,6 +269,7 @@ def mosquito_events_stmt(
     genus: Optional[str] = None,
     sex: Optional[str] = None,
     age_group: Optional[str] = None,
+    updated_since: Optional[datetime] = None,
 ) -> Select:
     # Event ⟕ individual reading (true 1:1 via unique batch_id) ⟗ device, as
     # one flat row. Explicit joins — never the lazy-loading device
@@ -247,10 +288,7 @@ def mosquito_events_stmt(
         stmt = stmt.where(Device.id.in_(device_ids))
     if regions:
         stmt = stmt.where(Device.region.in_(regions))
-    if start_date:
-        stmt = stmt.where(MosquitoEvent.timestamp >= start_date)
-    if end_date:
-        stmt = stmt.where(MosquitoEvent.timestamp <= end_date)
+    stmt = _time_filters(stmt, MosquitoEvent, start_date, end_date, updated_since)
     if species:
         stmt = stmt.where(MosquitoIndividualReading.species.ilike(f"%{species}%"))
     if genus:

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react"
 import { useRouter, useParams } from "next/navigation"
-import { ChevronLeft } from "lucide-react"
+import BackButton from "@/components/ui/BackButton";
 import Link from "next/link"
 import { useUpdateDevice, useDevice, useClusters } from "@/hooks/device"
 import { extractItems, MAX_PAGE_SIZE } from "@/lib/pagination"
@@ -105,12 +105,7 @@ export default function EditDevicePage() {
 
       {/* Header */}
       <div className="flex flex-row items-center gap-3 mb-8">
-        <Link
-          href="/devices"
-          className="border border-gray-300 rounded-lg p-1.5 hover:bg-gray-50 transition-colors"
-        >
-          <ChevronLeft strokeWidth={1.5} size={18} className="text-gray-600" />
-        </Link>
+        <BackButton href="/devices" label="Back to devices" />
         <div>
           <h1 id="page-title" className="text-lg font-semibold text-gray-900">Edit Device</h1>
           <p className="text-sm text-gray-500 mt-0.5">

@@ -229,3 +229,24 @@ class TestAdminManagement:
         login_as(make_user(role=UserRole.SUPER_ADMIN))
         names = [k["name"] for k in client.get("/api-keys?all=true&sort=last_used").json()]
         assert names == ["used", "never used"]
+
+
+class TestClusterLimit:
+    def test_limit_to_own_or_public_cluster(self, client, login_as, make_user, make_cluster):
+        c1, public = make_cluster(), make_cluster(public=True)
+        login_as(make_user(cluster_id=c1.id))
+        res = client.post("/api-keys", json={"name": "one cluster", "cluster_ids": [public.id, c1.id, c1.id]})
+        assert res.status_code == 201
+        assert res.json()["cluster_ids"] == sorted([c1.id, public.id])
+
+    @pytest.mark.parametrize("which", ["other", "missing"])
+    def test_cannot_limit_to_unseen_cluster(self, client, login_as, make_user, make_cluster, which):
+        c1, c2 = make_cluster(), make_cluster()
+        login_as(make_user(cluster_id=c1.id))
+        target = c2.id if which == "other" else 999999
+        res = client.post("/api-keys", json={"name": "sneaky", "cluster_ids": [target]})
+        assert res.status_code == 422  # same answer for both: no existence leak
+
+    def test_empty_list_rejected(self, client, login_as, make_user):
+        login_as(make_user())
+        assert client.post("/api-keys", json={"name": "empty", "cluster_ids": []}).status_code == 422

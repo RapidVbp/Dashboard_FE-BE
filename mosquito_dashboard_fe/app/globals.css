@@ -156,3 +156,103 @@ main:focus {
     font-size: 16px;
   }
 }
+
+/* App-wide option check (design: highlighted row + circled check on the right).
+   Native <select>s get it via customizable select (Chromium 135+); other
+   browsers keep their native picker. Custom dropdowns use <OptionCheck />. */
+:root {
+  --option-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E");
+}
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  select::picker-icon {
+    content: "";
+    width: 1rem;
+    height: 1rem;
+    margin-left: auto;
+    background: #6b7280;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: rotate 0.15s;
+  }
+  select:open::picker-icon {
+    rotate: 180deg;
+  }
+  ::picker(select) {
+    margin-top: 0.25rem;
+    padding: 0.375rem;
+    border: 1px solid #e5e7eb;
+    border-radius: 1rem;
+    background: #fff;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
+  }
+  option {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 0.6rem 0.9rem;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    color: #0f2a3d;
+    cursor: pointer;
+  }
+  option:hover,
+  option:focus-visible {
+    background: #f3f6f9;
+    outline: none;
+  }
+  option:checked {
+    background: #e6f1fb;
+    font-weight: 500;
+  }
+  option::checkmark {
+    order: 1;
+    margin-left: auto;
+    content: "";
+    width: 1.125rem;
+    height: 1.125rem;
+    background: currentColor;
+    mask: var(--option-check) center / contain no-repeat;
+  }
+}
+
+/* Compact control (dashboard toolbars, chart period selects): one size everywhere. */
+@layer components {
+  .control {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 2rem;
+    padding-inline: 0.625rem;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+    background: #fff;
+    font-size: 0.75rem;
+    color: #374151;
+    cursor: pointer;
+  }
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* FilePond on the Import Data page: dashed drop zone in the app's colours. */
+.import-pond .filepond--root { font-family: inherit; margin-bottom: 0; }
+.import-pond .filepond--panel-root { background: #F9FAFB; border: 2px dashed #D1D5DB; border-radius: 0.5rem; }
+.import-pond .filepond--root:hover .filepond--panel-root,
+.import-pond .filepond--hopper[data-hopper-state="drag-over"] .filepond--panel-root { border-color: var(--color-primary); background: rgb(21 101 192 / 0.05); }
+.import-pond .filepond--drop-label { color: #4B5563; font-size: 0.875rem; min-height: 7rem; }
+.import-pond .filepond--drop-label small { color: #6B7280; font-size: 0.75rem; }
+.import-pond .filepond--label-action { color: var(--color-primary); text-decoration: none; font-weight: 600; }
+.import-pond .filepond--item-panel { background: var(--color-primary); }
+.import-pond [data-filepond-item-state*="error"] .filepond--item-panel,
+.import-pond [data-filepond-item-state*="invalid"] .filepond--item-panel { background: #DC2626; }

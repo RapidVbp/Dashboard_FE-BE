@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000,https://mosquitosurveillancedashboard.website"
     # Log every SQL statement — set SQL_ECHO=true in .env when debugging locally.
     SQL_ECHO: bool = False
+    # Swagger (/docs, /redoc, /openapi.json) maps every internal route. Set
+    # API_DOCS=false in production; third parties use the dashboard's
+    # /api-reference.html, which documents only /api/v1.
+    API_DOCS: bool = True
 
     class Config:
         env_file = ".env"

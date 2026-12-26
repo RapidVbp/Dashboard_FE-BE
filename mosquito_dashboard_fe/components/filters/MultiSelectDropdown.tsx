@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
+import OptionCheck, { optionRowClass } from "@/components/ui/OptionCheck";
 
 export type MultiSelectOption = {
   value: string;
@@ -125,7 +126,7 @@ export default function MultiSelectDropdown({
       </div>
 
       {open && !disabled && (
-        <div className="absolute z-50 mt-1 w-full max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg py-1">
+        <div className="absolute z-50 mt-1 w-full max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-2xl shadow-lg p-1.5">
           {filtered.length === 0 ? (
             <div className="px-3 py-2 text-gray-400">
               {options.length === 0 ? emptyText : "No matches"}
@@ -137,22 +138,17 @@ export default function MultiSelectDropdown({
                 <button
                   key={opt.value}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => toggle(opt.value)}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-gray-50"
+                  className={optionRowClass(isSelected)}
                 >
-                  <span
-                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                      isSelected ? "bg-primary border-primary" : "border-gray-300"
-                    }`}
-                  >
-                    {isSelected && <Check size={12} className="text-white" />}
-                  </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{opt.label}</span>
                     {opt.description && (
-                      <span className="block truncate text-xs text-gray-400">{opt.description}</span>
+                      <span className="block truncate text-xs font-normal text-gray-400">{opt.description}</span>
                     )}
                   </span>
+                  <OptionCheck selected={isSelected} />
                 </button>
               );
             })

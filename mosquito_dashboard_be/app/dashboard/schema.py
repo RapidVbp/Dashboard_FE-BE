@@ -17,6 +17,12 @@ class DashboardTotals(BaseModel):
     total_mosquito_count: int = Field(
         ..., description="Total mosquitoes detected within the totals window"
     )
+    previous_mosquito_count: int = Field(
+        ..., description="Total mosquitoes in the equally long window immediately before the totals window"
+    )
+    mosquito_count_change_pct: Optional[float] = Field(
+        None, description="Percent change vs the previous window; null when the previous window had no mosquitoes or predates the devices' first live event"
+    )
     active_devices: int = Field(
         ..., description="Devices with ≥1 live (non-test) event or reading within the totals window"
     )

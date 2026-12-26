@@ -16,9 +16,17 @@ export type MqttStatus = {
   errors_24h: number;
   /** invalid_value rows in the last 24h; absent on older backends */
   invalid_values_24h?: number;
+  /** Every row in the last 24h by error_type (invalid_value included). */
+  errors_by_type_24h?: Record<string, number>;
   devices_total: number;
   devices_reporting: number;
-  silent_devices: { id: number; name: string; last_sensor_data_at: string | null }[];
+  silent_devices: {
+    id: number;
+    name: string;
+    last_sensor_data_at: string | null;
+  }[];
+  /** All quiet devices; silent_devices is capped at 10. */
+  silent_total?: number;
   offline_threshold_min: number;
 };
 
@@ -44,13 +52,48 @@ export type MqttError = {
   detail: string | null;
 };
 
+/** Identical problems folded into one row. */
+export type MqttErrorGroup = {
+  error_type: string;
+  topic: string | null;
+  device_uuid: string | null;
+  /** Detail of the latest occurrence. */
+  detail: string | null;
+  count: number;
+  first_at: string;
+  last_at: string;
+  /** Latest occurrences, newest first (at most 10), each with its own detail. */
+  recent: { occurred_at: string; detail: string | null }[];
+};
+
+export async function getMqttErrorGroups(
+  page: number,
+  pageSize = 20,
+  errorType?: string,
+): Promise<Paginated<MqttErrorGroup>> {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  });
+  if (errorType) params.set("error_type", errorType);
+  return apiFetch(`/monitoring/mqtt/errors/grouped?${params.toString()}`);
+}
+
 export async function getMqttStatus(): Promise<MqttStatus> {
   return apiFetch("/monitoring/mqtt/status");
 }
 
-export async function getMqttTraffic(hours: number, deviceId?: number): Promise<TrafficBucket[]> {
+export async function getMqttTraffic(
+  hours: number,
+  deviceId?: number,
+  range?: { start: string; end: string },
+): Promise<TrafficBucket[]> {
   const params = new URLSearchParams({ hours: String(hours) });
   if (deviceId !== undefined) params.set("device_id", String(deviceId));
+  if (range) {
+    params.set("start_date", range.start);
+    params.set("end_date", range.end);
+  }
   return apiFetch(`/monitoring/mqtt/traffic?${params.toString()}`);
 }
 
@@ -59,7 +102,10 @@ export async function getMqttErrors(
   pageSize = 20,
   errorType?: string,
 ): Promise<Paginated<MqttError>> {
-  const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  });
   if (errorType) params.set("error_type", errorType);
   return apiFetch(`/monitoring/mqtt/errors?${params.toString()}`);
 }
@@ -99,6 +145,8 @@ export type DataQualityDevice = {
   delayed_over_threshold: number;
   /** Live readings received in the window whose device timestamp is > 5 min after server receive time (device clock ahead). Optional: absent on older backends. */
   clock_ahead_count?: number;
+  /** Device clock check: ahead (readings dated after they arrived), behind (even the quickest reading over 10 min late). */
+  clock_status?: "ok" | "ahead" | "behind" | "not_measured";
   detections: number;
   detections_missing_p_mosq: number;
   detections_missing_genus: number;
@@ -124,8 +172,15 @@ export type DataQualityReport = {
   devices: DataQualityDevice[];
 };
 
-export async function getDataQuality(days: number): Promise<DataQualityReport> {
-  return apiFetch(`/monitoring/data-quality?days=${days}`);
+/** `range` (YYYY-MM-DD, end day included, UTC) overrides `days`. */
+export async function getDataQuality(
+  days: number,
+  range?: { start: string; end: string },
+): Promise<DataQualityReport> {
+  const qs = range
+    ? `start_date=${range.start}&end_date=${range.end}`
+    : `days=${days}`;
+  return apiFetch(`/monitoring/data-quality?${qs}`);
 }
 
 // Model performance (every signed-in non-guest role, scoped server-side).
@@ -162,9 +217,20 @@ export type ModelPerformanceReport = {
     binary_decision_true: number;
     binary_decision_false: number;
     binary_decision_missing: number;
-    inference_ms: { measured: number; missing: number; mean_ms: number | null; max_ms: number | null };
+    /** Events the model called "not a mosquito": left out of every count. */
+    not_counted: number;
+    inference_ms: {
+      measured: number;
+      missing: number;
+      mean_ms: number | null;
+      max_ms: number | null;
+    };
     age_group_reported: number;
-    by_genus: { genus: string; detections: number; genus_confidence: KeyConfidence }[];
+    by_genus: {
+      genus: string;
+      detections: number;
+      genus_confidence: KeyConfidence;
+    }[];
   };
   agreement: {
     collection_rule: string;
@@ -173,10 +239,14 @@ export type ModelPerformanceReport = {
       device_name: string;
       period_start: string;
       period_end: string;
+      /** true only if the trap reported throughout (no gap over 30 min) */
       device_reporting: boolean;
+      /** longest stretch without a reading; null = no reading at all */
+      longest_gap_minutes: number | null;
       manual_total: number;
       ai_total: number;
       abs_difference: number;
+      ai_not_sure: number;
     }[];
     collections_compared: number;
     collections_not_reporting: number;
@@ -187,9 +257,19 @@ export type ModelPerformanceReport = {
     ai_total: number;
     /** Σ |ai − manual| per counted genus×sex group — errors never cancel */
     abs_difference: number;
-    by_genus: { genus: string; groups: number; manual: number; ai: number; abs_difference: number }[];
+    by_genus: {
+      genus: string;
+      groups: number;
+      manual: number;
+      ai: number;
+      abs_difference: number;
+    }[];
+    /** AI detections unsure of genus/sex, never matched */
+    ai_not_sure: number;
+    /** staff "other" genus / "unknown" sex, never matched */
+    staff_only: number;
   };
-  targets: { name: string; target_pct: number; status: "not_measurable_yet"; reason: string }[];
+  targets: { name: string; target_pct: number; status: "not_measurable_yet" | "not_reported"; reason: string }[];
   /** System performance list; value null = not known, never 0-filled. */
   system: {
     key: string;
@@ -203,15 +283,26 @@ export type ModelPerformanceReport = {
   }[];
 };
 
-export async function getModelPerformance(days: number): Promise<ModelPerformanceReport> {
-  return apiFetch(`/model-performance?days=${days}`);
+export async function getModelPerformance(
+  days: number,
+  range?: { start: string; end: string },
+): Promise<ModelPerformanceReport> {
+  const qs = range
+    ? `start_date=${range.start}&end_date=${range.end}`
+    : `days=${days}`;
+  return apiFetch(`/model-performance?${qs}`);
 }
 
 // Surveillance report (/reports/surveillance) — measured figures only; null /
 // empty = nothing was measured, never 0-filled. Times are naive UTC.
 export type ReportPeriod = "weekly" | "monthly" | "custom";
 type Named = { name: string; count: number };
-type Measure = { readings: number; mean: number | null; min: number | null; max: number | null };
+type Measure = {
+  readings: number;
+  mean: number | null;
+  min: number | null;
+  max: number | null;
+};
 type DeviceIssue = {
   device_id: number;
   name: string;
@@ -254,7 +345,11 @@ export type SurveillanceReport = {
     by_genus: Named[];
     by_sex: Named[];
     by_species: Named[];
-    by_region: { region: string; count: number; communities: { community: string; count: number }[] }[];
+    by_region: {
+      region: string;
+      count: number;
+      communities: { community: string; count: number }[];
+    }[];
     /** count null = no device reported that day */
     daily: { date: string; devices_reporting: number; count: number | null }[];
     unclassified: number;
@@ -286,7 +381,11 @@ export type SurveillanceReport = {
 };
 
 function reportParams(
-  period: ReportPeriod, end: string, region?: string, clusterId?: number, start?: string,
+  period: ReportPeriod,
+  end: string,
+  region?: string,
+  clusterId?: number,
+  start?: string,
 ): URLSearchParams {
   const params = new URLSearchParams({ period, end });
   if (period === "custom" && start) params.set("start", start);
@@ -296,20 +395,31 @@ function reportParams(
 }
 
 export async function getSurveillanceReport(
-  period: ReportPeriod, end: string, region?: string, clusterId?: number, start?: string,
+  period: ReportPeriod,
+  end: string,
+  region?: string,
+  clusterId?: number,
+  start?: string,
 ): Promise<SurveillanceReport> {
-  return apiFetch(`/reports/surveillance?${reportParams(period, end, region, clusterId, start)}`);
+  return apiFetch(
+    `/reports/surveillance?${reportParams(period, end, region, clusterId, start)}`,
+  );
 }
 
 /** Same report, same filters, rendered server-side as a PDF download. */
 export async function downloadSurveillanceReportPdf(
-  period: ReportPeriod, end: string, region?: string, clusterId?: number, start?: string,
+  period: ReportPeriod,
+  end: string,
+  region?: string,
+  clusterId?: number,
+  start?: string,
 ): Promise<void> {
   const res = await apiRequest(
     `/reports/surveillance.pdf?${reportParams(period, end, region, clusterId, start)}`,
   );
-  const name = res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]
-    ?? "surveillance-report.pdf";
+  const name =
+    res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ??
+    "surveillance-report.pdf";
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.href = url;

@@ -65,17 +65,17 @@ export default function MosquitoBreakdown({
   ];
 
   return (
-    <div className="bg-white rounded-2xl py-6  font-raleway shadow-sm border border-gray-100 w-full min-h-[500px] flex flex-col">
+    <div className="bg-white rounded-2xl py-6  font-raleway shadow-sm border border-gray-100 w-full h-[440px] flex flex-col">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 px-6  border-b border-gray-50">
-        <div>
-          <h2 className="text-sm font-medium tracking-wide text-gray-600 uppercase">
+      <div className="flex items-start justify-between gap-3 mb-3 pb-4 px-6 border-b border-gray-100">
+        <div className="min-w-0">
+          <h2 className="font-raleway text-base font-semibold text-gray-800">
             Mosquito Breakdown
           </h2>
-          <p className="text-xs text-gray-400 mt-1">Mosquito counts grouped by genus, species, sex and age group</p>
+          <p className="text-[13px] text-gray-400 mt-0.5">Mosquito counts grouped by genus, species, sex and age group</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2">
           {!isGuest && (
             <DownloadCsvButton
               filename="mosquito-breakdown"
@@ -89,7 +89,7 @@ export default function MosquitoBreakdown({
             <select aria-label="Time period"
               value={groupBy}
               onChange={(e) => onGroupByChange?.(e.target.value as DashboardGroupBy) /* the <option>s are exactly DashboardGroupBy */}
-              className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 focus:ring-2 focus:ring-primary/20 focus:outline-none bg-white focus:border-primary transition-all cursor-pointer"
+              className="control focus:outline-none focus:border-primary"
             >
               <option value="year">Last Year</option>
               <option value="month">Last Month</option>
@@ -100,13 +100,13 @@ export default function MosquitoBreakdown({
       </div>
 
       {/* Tabs */}
-      <div className="flex overflow-x-auto pt-2 mb-6 px-6 ">
+      <div className="flex overflow-x-auto mb-3 px-6">
         {categories.map((cat, index) => (
           <button
             key={cat.id}
             type="button"
             onClick={() => setActiveCategory(cat.id)}
-            className={`px-5 py-3 font-raleway text-sm font-semibold transition shrink-0 whitespace-nowrap ${
+            className={`h-8 px-3 font-raleway text-xs font-semibold transition shrink-0 whitespace-nowrap ${
               index === 0 ? "rounded-l-lg" : ""
             } ${index === categories.length - 1 ? "rounded-r-lg" : ""} ${
               activeCategory === cat.id
@@ -120,10 +120,10 @@ export default function MosquitoBreakdown({
       </div>
 
       {/* Table Container */}
-      <div className="flex-1 overflow-x-auto w-full ">
-        <table className="w-full sm:min-w-[600px] text-left border-collapse">
+      <div className="flex-1 min-h-0 overflow-auto w-full">
+        <table className="w-full text-left border-collapse">
           {/* Header */}
-          <thead className="bg-gray-50/50 border-b border-gray-100">
+          <thead className="sticky top-0 z-10 bg-gray-50 border-b border-gray-100">
             <tr className="text-gray-500 text-xs  uppercase tracking-wider font-bold">
               <th className="px-6 py-4">Category Name</th>
               <th className="px-6 py-4 text-right">Mosquito Count</th>

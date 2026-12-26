@@ -21,7 +21,8 @@ _WINDOW = {
     "day":   timedelta(hours=24),
     "week":  timedelta(days=7),
     "month": timedelta(days=30),
-    "year":  timedelta(days=365),
+    # 360 = 12 equal 30-day buckets, same as the dashboard.
+    "year":  timedelta(days=360),
 }
 
 _BUCKET = {
@@ -29,8 +30,29 @@ _BUCKET = {
     "day":   (timedelta(hours=1),   "%H:00"),
     "week":  (timedelta(days=1),    "%Y-%m-%d"),
     "month": (timedelta(days=1),    "%Y-%m-%d"),
-    "year":  (timedelta(days=30),   "%b %Y"),
+    # Day kept in the label: 30-day buckets drift across calendar months, so
+    # "%b %Y" alone repeats (two "Dec 2026" points).
+    "year":  (timedelta(days=30),   "%d %b %y"),
 }
+
+
+def _floor(ts: datetime, delta: timedelta) -> datetime:
+    """Start of the minute / hour / day (UTC) that `ts` falls in."""
+    if delta < timedelta(hours=1):
+        return ts.replace(second=0, microsecond=0)
+    if delta < timedelta(days=1):
+        return ts.replace(minute=0, second=0, microsecond=0)
+    return ts.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def aligned_window(now: datetime, group_by: str) -> tuple[datetime, datetime]:
+    """(start, end) of the bucket grid: whole calendar units, the last one
+    being the current minute/hour/day so far. Aligning matters: a bucket
+    running 08:43 to 08:43 the next day, labelled with one date, put half of
+    each day's detections under the wrong date."""
+    delta, _ = _BUCKET[group_by]
+    end = _floor(now, delta) + delta
+    return end - _WINDOW[group_by], end
 
 VALID_GROUP_BY = set(_WINDOW.keys())
 
@@ -42,8 +64,8 @@ class DeviceChartService:
     def get_device_charts(self, device_id: int, group_by: str = "month") -> DeviceChartsResponse:
         group_by = group_by.lower() if group_by in VALID_GROUP_BY else "month"
         now = datetime.now(timezone.utc).replace(tzinfo=None)
-        window_start = now - _WINDOW[group_by]
-        window_end = now
+        window_start, grid_end = aligned_window(now, group_by)
+        window_end = now  # nothing after now exists; the last bucket is "so far"
 
         sensor_readings = (
             self.session.query(SensorDeviceReading)
@@ -83,7 +105,7 @@ class DeviceChartService:
             mosquito_count=self._mosquito_count(mosquito_events, window_start, window_end, group_by),
             mosquito_trend=self._mosquito_trend(events_with_readings, window_start, window_end, group_by),
             mosquito_gender=self._mosquito_gender(events_with_readings, window_start, window_end, group_by),
-            sensor_status=self._sensor_status(device_id, window_start, window_end, group_by),
+            sensor_status=self._sensor_status(device_id, window_start, grid_end, now, group_by),
             temperature=self._temperature(sensor_readings, window_start, window_end, group_by),
             humidity=self._humidity(sensor_readings, window_start, window_end, group_by),
             pressure=self._pressure(sensor_readings, window_start, window_end, group_by),
@@ -98,8 +120,8 @@ class DeviceChartService:
         bucket_delta, _ = _BUCKET[group_by]
         buckets = []
         cursor = window_start
-        # `<` — a bucket starting AT window_end could never collect data and
-        # would render as a false drop to zero at the chart's right edge.
+        # Every bucket that starts before `now` (window_end); the last one is
+        # the current, partial unit.
         while cursor < window_end:
             buckets.append(cursor)
             cursor += bucket_delta
@@ -203,7 +225,7 @@ class DeviceChartService:
 
     # ── Chart 4: ActiveStatusTrendChart ──────────────────────────────────────
 
-    def _sensor_status(self, device_id, window_start, window_end, group_by) -> SensorStatusTrendChart:
+    def _sensor_status(self, device_id, window_start, grid_end, now, group_by) -> SensorStatusTrendChart:
         """Sample this device's trap state at each instant.
 
         trap_status is a STATE, not an event, so it is sampled — never counted.
@@ -217,13 +239,12 @@ class DeviceChartService:
         bucket_delta, label_fmt = _BUCKET[group_by]
         stale = timedelta(hours=ACTIVE_WINDOW_HOURS)
 
-        # Sample instants span the window inclusively so the final point is the
-        # state as of `window_end` (i.e. right now).
-        samples: list[datetime] = []
-        cursor = window_start
-        while cursor <= window_end:
-            samples.append(cursor)
-            cursor += bucket_delta
+        # One point per bucket: the state at the END of that bucket (or right
+        # now, for the current bucket), labelled with the bucket's start, so it
+        # lines up with the other charts' x-axis.
+        window_end = now
+        buckets = self._make_buckets(window_start, now, group_by)
+        samples = [(b, min(b + bucket_delta, now)) for b in buckets]
 
         first_seen = (
             self.session.query(func.min(SensorDeviceReading.timestamp))
@@ -255,7 +276,7 @@ class DeviceChartService:
         data: list[SensorStatusPoint] = []
         i = 0
         last: tuple[datetime, bool] | None = None
-        for t in samples:
+        for label_ts, t in samples:
             while i < len(readings) and readings[i][0] <= t:
                 last = readings[i]
                 i += 1
@@ -270,14 +291,14 @@ class DeviceChartService:
 
             data.append(
                 SensorStatusPoint(
-                    label=t.strftime(label_fmt),
-                    timestamp=t,
+                    label=label_ts.strftime(label_fmt),
+                    timestamp=label_ts,
                     on_count=on,
                     off_count=off,
                 )
             )
 
-        return SensorStatusTrendChart(data=data, group_by=group_by, window_start=window_start, window_end=window_end)
+        return SensorStatusTrendChart(data=data, group_by=group_by, window_start=window_start, window_end=grid_end)
 
     # ── Chart 5: TemperatureTrendChart ───────────────────────────────────────
 
