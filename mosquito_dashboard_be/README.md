@@ -301,6 +301,75 @@ Check `/tmp/crontab.root` and reinstall the backup line with
 `deploy/install-backup-cron.sh` rather than `crontab /tmp/crontab.root`: the
 old crontab may reference paths that no longer exist on the new server.
 
+## Automatic deploy
+
+Every push to `main` runs `.github/workflows/deploy.yml`: backend tests and the
+frontend build first, then, only if both pass, an SSH call to the VPS that runs
+`deploy/deploy.sh`. The script refuses to run if tracked files were edited on
+the server. Otherwise it:
+
+1. fast-forwards the checkout to `origin/main` (as `kelvin`);
+2. dumps the database to `/var/backups/mosquito/mosquito_predeploy_<stamp>.sql.gz`
+   (it keeps the newest 5);
+3. rebuilds the API, which runs `alembic upgrade head` on start, and waits for it;
+4. rebuilds the frontend and waits for it.
+
+It does not roll back. If a deploy fails, the job goes red and the new code stays
+checked out. Fix forward, or `git reset --hard <previous sha>` as `kelvin` and run
+`sudo /usr/local/sbin/mosquito-deploy` again. You can also redeploy from GitHub:
+Actions > Deploy > Run workflow.
+
+`deploy/deploy.test.sh` checks the script against a scratch repo with fake
+Docker; it never touches a server.
+
+### One-time setup
+
+The deploy job is skipped until this is done. On the server, as root (`sudo -i`):
+
+```bash
+# 1. A root-owned copy of the script. It never updates itself from the
+#    checkout, so a push cannot change what runs as root. Re-run this line
+#    whenever deploy/deploy.sh changes.
+install -o root -g root -m 755 /srv/Dashboard/dashboard/mosquito_dashboard_be/deploy/deploy.sh /usr/local/sbin/mosquito-deploy
+
+# 2. Let kelvin run exactly that, and nothing else, as root without a password.
+echo 'kelvin ALL=(root) NOPASSWD: /usr/local/sbin/mosquito-deploy' > /etc/sudoers.d/mosquito-deploy
+chmod 440 /etc/sudoers.d/mosquito-deploy
+visudo -cf /etc/sudoers.d/mosquito-deploy
+```
+
+On your own computer, make a key used only for this:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C github-deploy -f ./github_deploy_key
+```
+
+Append one line to `/home/kelvin/.ssh/authorized_keys` on the server. `restrict`
+and `command=` mean this key can only ever run the deploy script, with no shell
+and no forwarding:
+
+```
+restrict,command="sudo /usr/local/sbin/mosquito-deploy" ssh-ed25519 AAAA...(contents of github_deploy_key.pub) github-deploy
+```
+
+Then, in GitHub (repo Settings):
+
+1. **Environments > New environment** called `production`. Add these environment
+   secrets:
+   - `DEPLOY_SSH_KEY`: the whole of `github_deploy_key` (the private key).
+   - `DEPLOY_HOST`: the server's address.
+   - `DEPLOY_USER`: `kelvin`.
+   - `DEPLOY_KNOWN_HOSTS`: the output of `ssh-keyscan -t ed25519 <server address>`.
+     Check that its fingerprint matches `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
+     run on the server.
+
+   Optionally, add yourself under **Required reviewers**. Each deploy then waits
+   for your click.
+2. **Secrets and variables > Actions > Variables**: add `DEPLOY_ENABLED` = `true`.
+
+Delete `github_deploy_key` from your computer once it is in GitHub. To revoke
+access, remove its line from `authorized_keys`.
+
 ## API documentation
 
 - Interactive Swagger UI: `http://localhost:8000/docs` (FastAPI default)
