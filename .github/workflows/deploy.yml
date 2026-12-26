@@ -1,0 +1,59 @@
+name: Deploy
+
+# Every push to main: run both CI workflows, and only if both pass, SSH to the
+# production VPS and run its deploy script. The SSH key is a forced-command
+# key: whatever this job asks to run, the server only runs the deploy script.
+# One-time server setup and the secrets: mosquito_dashboard_be/README.md,
+# "Automatic deploy".
+on:
+  push:
+    branches: [main]
+  # Redeploy main by hand (Actions tab > Deploy > Run workflow).
+  workflow_dispatch:
+
+# Never two deploys at once; a newer push waits for the running one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    uses: ./.github/workflows/ci-backend.yml
+  frontend:
+    uses: ./.github/workflows/ci-frontend.yml
+
+  deploy:
+    needs: [backend, frontend]
+    # Off until the server is set up: set the repository variable
+    # DEPLOY_ENABLED to true (Settings > Secrets and variables > Actions >
+    # Variables). Until then this job shows as skipped, not failed.
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    # Secrets live on this environment. Adding required reviewers to it in
+    # Settings > Environments turns every deploy into a one-click approval.
+    environment:
+      name: production
+      url: https://mosquitosurveillancedashboard.website
+    timeout-minutes: 30
+    steps:
+      - name: Run the deploy script on the server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          for v in SSH_KEY KNOWN_HOSTS DEPLOY_HOST DEPLOY_USER; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set on the production environment"; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "$DEPLOY_USER@$DEPLOY_HOST" deploy
+
+      - name: Check the live site answers
+        run: curl -fsS -o /dev/null --retry 5 --retry-delay 5 --retry-all-errors https://mosquitosurveillancedashboard.website/login

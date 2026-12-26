@@ -7,7 +7,11 @@ on:
   # workflow after a force-push, when GitHub cannot compute a changed-file
   # list and skips path-filtered runs.
   workflow_dispatch:
+  # deploy.yml runs this on every push to main before deploying, so the push
+  # trigger below skips main to avoid running it twice.
+  workflow_call:
   push:
+    branches-ignore: [main]
     paths:
       - "mosquito_dashboard_fe/**"
       - ".github/workflows/ci-frontend.yml"
