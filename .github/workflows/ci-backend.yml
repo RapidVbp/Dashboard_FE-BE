@@ -16,10 +16,9 @@ on:
     paths:
       - "mosquito_dashboard_be/**"
       - ".github/workflows/ci-backend.yml"
+  # Every PR, no path filter: main requires this check, and a required check
+  # that never runs would block the merge forever.
   pull_request:
-    paths:
-      - "mosquito_dashboard_be/**"
-      - ".github/workflows/ci-backend.yml"
 
 defaults:
   run:
