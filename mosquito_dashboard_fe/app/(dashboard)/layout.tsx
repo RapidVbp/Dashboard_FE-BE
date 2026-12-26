@@ -27,7 +27,7 @@ const ROUTE_ROLES: { prefix: string; allow: Role[] }[] = [
   { prefix: "/approval", allow: ["SUPER_ADMIN"] },
   { prefix: "/system-health", allow: ["SUPER_ADMIN"] },
   { prefix: "/audit-logs", allow: ["SUPER_ADMIN"] },
-  { prefix: "/feedback/manage", allow: ["SUPER_ADMIN", "ADMIN"] },
+  { prefix: "/feedback", allow: ["SUPER_ADMIN", "ADMIN"] },
   { prefix: "/reports", allow: ["SUPER_ADMIN", "ADMIN", "USER"] },
 ]
 

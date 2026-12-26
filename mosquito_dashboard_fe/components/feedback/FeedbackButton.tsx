@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CircleCheck, Loader2, MessageSquare, X } from "lucide-react";
 import Modal from "@/components/modal/Modal";
@@ -85,16 +84,9 @@ export default function FeedbackButton({ className = "" }: { className?: string 
           <div className="px-6 pb-6 font-raleway">
             <p role="status" className="flex items-start gap-2 text-sm text-gray-700">
               <CircleCheck size={18} className="text-green-600 shrink-0 mt-0.5" aria-hidden="true" />
-              Your feedback was sent. You can follow what happens to it on the Feedback page.
+              Thank you. Your feedback was sent.
             </p>
             <div className="flex justify-end gap-3 mt-5">
-              <Link
-                href="/feedback"
-                onClick={() => setOpen(false)}
-                className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg"
-              >
-                View my feedback
-              </Link>
               <button
                 ref={doneRef}
                 type="button"

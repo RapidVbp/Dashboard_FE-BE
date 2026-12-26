@@ -112,7 +112,7 @@ export default function AuthShell({ title, subtitle, children }: { title: string
       </div>
 
       <div className="hidden lg:flex lg:w-[55%] relative flex-col justify-end p-12">
-        <p className="font-raleway text-xl xl:text-2xl 2xl:text-3xl font-semibold leading-snug text-white max-w-md 2xl:max-w-xl border-l-2 border-white/40 pl-5">
+        <p className="font-raleway text-base xl:text-lg 2xl:text-xl font-medium leading-snug text-white max-w-sm 2xl:max-w-md border-l-2 border-white/40 pl-5">
           AI-powered mosquito surveillance based on acoustics
         </p>
       </div>

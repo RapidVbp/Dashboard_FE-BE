@@ -17,12 +17,12 @@ export type GenderGroupBy = "day" | "month" | "year";
 type Slice = { name: string; value: number; color: string };
 
 // Hovered slice pops out a little.
-function ActiveSlice(props: PieSectorDataItem) {
+export function ActiveSlice(props: PieSectorDataItem) {
   return <Sector {...props} outerRadius={(props.outerRadius ?? 0) + 10} />;
 }
 
 // Same solid blue box as the Mosquito Monitoring tooltip.
-function SliceTooltip({
+export function SliceTooltip({
   active,
   payload,
   total,

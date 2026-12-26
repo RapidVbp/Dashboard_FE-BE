@@ -53,6 +53,7 @@ class NotificationType(StrEnum):
     WEEKLY_SUMMARY = "WEEKLY_SUMMARY"
     TEST = "TEST"
     FEEDBACK_SUBMITTED = "FEEDBACK_SUBMITTED"
+    # Retired (no longer sent); kept so notifications already stored still load.
     FEEDBACK_UPDATED = "FEEDBACK_UPDATED"
 
 

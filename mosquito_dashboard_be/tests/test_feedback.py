@@ -1,6 +1,5 @@
-"""/feedback — submit (validation, guests), triage scoping, status rules,
-the public change log (no identity / raw message), user deletion keeps the
-log entry, audit rows and notifications."""
+"""/feedback — submit (validation, guests, rate limit), admin list scoping,
+deletes keep the feedback, and the new-feedback notification."""
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -10,7 +9,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.api_access import auth as api_auth
-from app.audit.models import AuditAction, AuditLog
 from app.authentication.enums import UserRole
 from app.authentication.models import User
 from app.authentication.schema import UserResponse
@@ -92,7 +90,7 @@ def test_submit_stores_sender_cluster_and_page(client, as_user, world, db_sessio
     r = _send(client, as_user, world["user"], message="  The map does not load.  ")
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["status"] == "NEW" and body["message"] == "The map does not load."
+    assert "status" not in body and body["message"] == "The map does not load."
     row = db_session.get(Feedback, body["id"])
     assert row.sender_user_id == world["user"].id
     assert row.cluster_id == world["c1"].id
@@ -157,85 +155,32 @@ def test_list_scoping(client, as_user, world):
     assert items[0]["sender_name"] == "Ama Owusu"
     as_user(world["user"])
     assert client.get("/feedback").status_code == 403
-    mine = client.get("/feedback/mine").json()
-    assert len(mine) == 1 and "sender_email" not in mine[0]
 
 
 def test_list_filters(client, as_user, world):
     _send(client, as_user, world["user"], type="PROBLEM")
-    fid = _send(client, as_user, world["user"], type="QUESTION").json()["id"]
+    _send(client, as_user, world["user"], type="QUESTION")
     as_user(world["super"])
-    client.patch(f"/feedback/{fid}", json={"status": "ACKNOWLEDGED"})
     assert client.get("/feedback?type=QUESTION").json()["total"] == 1
-    assert client.get("/feedback?status=NEW").json()["total"] == 1
-    assert client.get("/feedback?status=BOGUS").status_code == 422
+    assert client.get("/feedback?type=BOGUS").status_code == 422
 
 
-# ── Status changes ───────────────────────────────────────────────────────────
-
-def test_changed_requires_note(client, as_user, world):
-    fid = _send(client, as_user, world["user"]).json()["id"]
-    as_user(world["admin"])
-    assert client.patch(f"/feedback/{fid}", json={"status": "CHANGED"}).status_code == 422
-    assert client.patch(f"/feedback/{fid}", json={"status": "CHANGED", "change_note": "  ok "}).status_code == 422
-    assert client.patch(f"/feedback/{fid}", json={"status": "NEW"}).status_code == 422
-    r = client.patch(f"/feedback/{fid}", json={"status": "CHANGED", "change_note": "Map loads on phones now.",
-                                               "change_version": "v2.3"})
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "CHANGED" and r.json()["changed_at"]
-
-
-def test_out_of_scope_update_is_404(client, as_user, world):
-    fid = _send(client, as_user, world["user"]).json()["id"]
-    as_user(world["admin2"])
-    assert client.patch(f"/feedback/{fid}", json={"status": "ACKNOWLEDGED"}).status_code == 404
-    as_user(world["user"])
-    assert client.patch(f"/feedback/{fid}", json={"status": "ACKNOWLEDGED"}).status_code == 403
-
-
-def test_status_change_audited_and_sender_notified(client, as_user, world, db_session):
-    fid = _send(client, as_user, world["user"]).json()["id"]
-    as_user(world["admin"])
-    client.patch(f"/feedback/{fid}", json={"status": "ACKNOWLEDGED"})
-    client.patch(f"/feedback/{fid}", json={"status": "WONT_CHANGE"})
-    rows = db_session.query(AuditLog).filter(AuditLog.action == AuditAction.FEEDBACK_STATUS_CHANGED).all()
-    assert [r.detail for r in rows] == [{"before": "NEW", "after": "ACKNOWLEDGED"},
-                                        {"before": "ACKNOWLEDGED", "after": "WONT_CHANGE"}]
-    assert rows[0].actor_user_id == world["admin"].id and rows[0].target_id == str(fid)
-    sent = db_session.query(Notification).filter(
-        Notification.notification_type == NotificationType.FEEDBACK_UPDATED).all()
-    assert [n.user_id for n in sent] == [world["user"].id]  # not for ACKNOWLEDGED
-
-
-# ── Change log ───────────────────────────────────────────────────────────────
-
-def test_changelog_public_fields_only_changed(client, as_user, world):
-    a = _send(client, as_user, world["user"], type="SUGGESTION").json()["id"]
-    b = _send(client, as_user, world["other"]).json()["id"]
-    _send(client, as_user, world["user"])
+def test_list_search(client, as_user, world):
+    _send(client, as_user, world["user"], message="Battery 100% drained")
+    _send(client, as_user, world["other"], message="Map is slow")
     as_user(world["super"])
-    client.patch(f"/feedback/{a}", json={"status": "CHANGED", "change_note": "Added a CSV export."})
-    client.patch(f"/feedback/{b}", json={"status": "CHANGED", "change_note": "Fixed map on phones."})
-
-    as_user(world["other"])
-    data = client.get("/feedback/changelog").json()
-    assert data["total"] == 2
-    assert [i["change_note"] for i in data["items"]] == ["Fixed map on phones.", "Added a CSV export."]
-    assert set(data["items"][0]) == {"type", "change_note", "change_version", "changed_at"}
-
-    # Reopened → leaves the log.
-    as_user(world["super"])
-    client.patch(f"/feedback/{b}", json={"status": "ACKNOWLEDGED"})
-    as_user(world["other"])
-    assert client.get("/feedback/changelog").json()["total"] == 1
+    def hits(q):
+        return client.get("/feedback", params={"search": q}).json()["total"]
+    assert hits("owusu") == 1           # sender last name, case-insensitive
+    assert hits(world["user"].email) == 1
+    assert hits("map is") == 1          # message text
+    assert hits("100%") == 1 and hits("%") == 1  # % is literal, not a wildcard
+    assert hits("nothing like this") == 0
+    assert hits("   ") == 2             # blank = no filter
 
 
-def test_deleting_sender_keeps_changelog_entry(client, as_user, world, db_session):
+def test_deleting_sender_keeps_feedback(client, as_user, world, db_session):
     fid = _send(client, as_user, world["user"]).json()["id"]
-    row = db_session.get(Feedback, fid)
-    row.status, row.change_note, row.changed_at = "CHANGED", "Fixed it.", datetime.utcnow()
-    db_session.commit()
-
     with _fk_enforced(db_session):
         db_session.query(Notification).delete()
         db_session.query(User).filter(User.id == world["user"].id).delete()
@@ -245,7 +190,6 @@ def test_deleting_sender_keeps_changelog_entry(client, as_user, world, db_sessio
     kept = db_session.get(Feedback, fid)
     assert kept is not None and kept.sender_user_id is None
     as_user(world["super"])
-    assert client.get("/feedback/changelog").json()["total"] == 1
     item = client.get("/feedback").json()["items"][0]
     assert item["sender_name"] is None and item["cluster_id"] == world["c1"].id
 
@@ -275,17 +219,11 @@ def test_rate_limit_is_per_user(client, as_user, world):
     assert _send(client, as_user, world["other"]).status_code == 201
 
 
-def test_patch_missing_is_404(client, as_user, world):
-    as_user(world["super"])
-    assert client.patch("/feedback/9999", json={"status": "ACKNOWLEDGED"}).status_code == 404
-
-
 def test_clusterless_admin_sees_nothing(client, as_user, world, make_user):
-    fid = _send(client, as_user, world["user"]).json()["id"]
+    _send(client, as_user, world["user"])
     _send(client, as_user, world["super"])  # cluster-less feedback
     as_user(make_user(role=UserRole.ADMIN))
     assert client.get("/feedback").json()["total"] == 0
-    assert client.patch(f"/feedback/{fid}", json={"status": "ACKNOWLEDGED"}).status_code == 404
 
 
 def test_cluster_delete_leaves_feedback_to_super_admin(client, as_user, world, db_session, make_cluster, make_user):
@@ -304,40 +242,6 @@ def test_cluster_delete_leaves_feedback_to_super_admin(client, as_user, world, d
     for admin in (world["admin"], world["admin2"]):
         as_user(admin)
         assert client.get("/feedback").json()["total"] == 0
-
-
-def test_leaving_changed_clears_public_note(client, as_user, world):
-    fid = _send(client, as_user, world["user"]).json()["id"]
-    as_user(world["super"])
-    client.patch(f"/feedback/{fid}", json={"status": "CHANGED", "change_note": "Fixed it.", "change_version": "v1"})
-    r = client.patch(f"/feedback/{fid}", json={"status": "ACKNOWLEDGED"}).json()
-    assert (r["change_note"], r["change_version"], r["changed_at"]) == (None, None, None)
-    as_user(world["user"])
-    assert client.get("/feedback/mine").json()[0]["change_note"] is None
-
-
-def test_editing_changed_note(client, as_user, world, db_session):
-    a = _send(client, as_user, world["user"]).json()["id"]
-    b = _send(client, as_user, world["user"]).json()["id"]
-    as_user(world["super"])
-    first = client.patch(f"/feedback/{a}", json={"status": "CHANGED", "change_note": "Fixed it."}).json()
-    client.patch(f"/feedback/{b}", json={"status": "CHANGED", "change_note": "Other fix."})
-    edited = client.patch(f"/feedback/{a}", json={"status": "CHANGED", "change_note": "Fixed it properly."}).json()
-    assert edited["change_note"] == "Fixed it properly."
-    assert edited["changed_at"] == first["changed_at"]  # keeps its place
-    assert [i["change_note"] for i in client.get("/feedback/changelog").json()["items"]] == [
-        "Other fix.", "Fixed it properly."]
-    same = client.patch(f"/feedback/{a}", json={"status": "CHANGED", "change_note": "Fixed it properly."})
-    assert same.status_code == 200
-
-    audits = [r.detail for r in db_session.query(AuditLog).filter(
-        AuditLog.action == AuditAction.FEEDBACK_STATUS_CHANGED, AuditLog.target_id == str(a))]
-    assert audits == [{"before": "NEW", "after": "CHANGED"},
-                      {"before": "CHANGED", "after": "CHANGED", "note_changed": True}]
-    updates = db_session.query(Notification).filter(
-        Notification.notification_type == NotificationType.FEEDBACK_UPDATED,
-        Notification.payload["feedback_id"].as_integer() == a).count()
-    assert updates == 1  # not re-notified for the edit
 
 
 def test_admin_can_mute_feedback_notifications(client, as_user, world, db_session):
