@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Logs, X, Search, SlidersHorizontal, Thermometer, BatteryCharging, Clock, Gauge, Droplets, MapPin, Wifi, WifiOff } from "lucide-react";
+import { Activity, Loader2, Logs, X, Search, SlidersHorizontal, Thermometer, Sun, BatteryCharging, Clock, Gauge, Droplets, MapPin, Wifi, WifiOff } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -9,6 +9,7 @@ import { useRole } from "@/hooks/useRole";
 import { batteryVoltage, filterHumidity, filterTemp, fmtReading, internalHumidity, internalPressure, internalTemp, externalHumidity, externalPressure, externalTemp } from "@/lib/reading";
 import LocationSearch, { type GeoLocation } from "@/components/map/LocationSearch";
 import MultiSelectDropdown from "@/components/filters/MultiSelectDropdown";
+import DateRangePicker, { type DateRange } from "@/components/filters/DateRangePicker";
 import { extractItems, MAX_PAGE_SIZE } from "@/lib/pagination";
 import { locationLabel, locationSearchText } from "@/lib/location";
 import type React from "react";
@@ -37,8 +38,8 @@ function Row({
 }) {
   return (
     <div className="flex items-center justify-between py-3 border-b border-gray-100 last:border-0">
-      <div className="flex items-center gap-1.5 text-sm text-gray-500">
-        {icon && <span className="text-gray-400">{icon}</span>}
+      <div className="flex items-center gap-2 text-sm text-gray-500">
+        {icon && <span className="text-gray-400 flex">{icon}</span>}
         {label}
       </div>
       <div className="flex items-center gap-1.5 min-w-0 text-right">{children}</div>
@@ -151,6 +152,22 @@ function DeviceStatusTab({ device }: { device: Device | null }) {
   );
 }
 
+// Coloured icon chip for the environmental rows: one colour per measure.
+const ENV_ICON = {
+  temp: { Icon: Thermometer, cls: "bg-orange-50 text-orange-500" },
+  humidity: { Icon: Droplets, cls: "bg-sky-50 text-sky-500" },
+  pressure: { Icon: Gauge, cls: "bg-violet-50 text-violet-500" },
+  light: { Icon: Sun, cls: "bg-amber-50 text-amber-500" },
+} as const;
+function EnvIcon({ kind }: { kind: keyof typeof ENV_ICON }) {
+  const { Icon, cls } = ENV_ICON[kind];
+  return (
+    <span aria-hidden="true" className={`size-6 rounded-md flex items-center justify-center ${cls}`}>
+      <Icon size={14} />
+    </span>
+  );
+}
+
 function EnvDataTab({ device }: { device: Device | null }) {
   if (!device || !device.latest_reading) {
     return (
@@ -172,31 +189,32 @@ function EnvDataTab({ device }: { device: Device | null }) {
 
       <div className="mb-3">
         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Internal</p>
-        <Row label="Temperature" icon={<Thermometer size={14} />}>
+        <Row label="Temperature" icon={<EnvIcon kind="temp" />}>
           <span className="text-sm font-semibold">{fmtReading(internalTemp(r), " °C")}</span>
         </Row>
-        <Row label="Humidity" icon={<Droplets size={14} />}>
+        <Row label="Humidity" icon={<EnvIcon kind="humidity" />}>
           <span className="text-sm font-semibold">{fmtReading(internalHumidity(r), " %")}</span>
         </Row>
-        <Row label="Pressure" icon={<Gauge size={14} />}>
+        <Row label="Pressure" icon={<EnvIcon kind="pressure" />}>
           <span className="text-sm font-semibold">{fmtReading(internalPressure(r), " hPa")}</span>
         </Row>
       </div>
 
       <div>
         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">External</p>
-        <Row label="Temperature" icon={<Thermometer size={14} />}>
+        <Row label="Temperature" icon={<EnvIcon kind="temp" />}>
           <span className="text-sm font-semibold">{fmtReading(externalTemp(r), " °C")}</span>
         </Row>
-        <Row label="Humidity" icon={<Droplets size={14} />}>
+        <Row label="Humidity" icon={<EnvIcon kind="humidity" />}>
           <span className="text-sm font-semibold">{fmtReading(externalHumidity(r), " %")}</span>
         </Row>
-        <Row label="Pressure" icon={<Gauge size={14} />}>
+        <Row label="Pressure" icon={<EnvIcon kind="pressure" />}>
           <span className="text-sm font-semibold">{fmtReading(externalPressure(r), " hPa")}</span>
         </Row>
-        <Row label="Light" icon={<span className="text-xs">☀️</span>}>
-          <span className="text-sm font-semibold">{fmtReading(r.external_light ?? null, " lux")}</span>
-        </Row>
+        {/* The trap has no light sensor (not in the MQTT schema): shown only if a value ever arrives. */}
+        {r.external_light != null && <Row label="Light" icon={<EnvIcon kind="light" />}>
+          <span className="text-sm font-semibold">{fmtReading(r.external_light, " lux")}</span>
+        </Row>}
       </div>
     </div>
   );
@@ -254,7 +272,7 @@ export default function MapPage() {
   const [tempMax, setTempMax] = useState("");
   const [humidityMin, setHumidityMin] = useState("");
   const [humidityMax, setHumidityMax] = useState("");
-  const [createdAfter, setCreatedAfter] = useState("");
+  const [installed, setInstalled] = useState<DateRange>({ start: "", end: "" });
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
   const [searchedLocation, setSearchedLocation] = useState<GeoLocation | null>(null);
   const [showMoreFilters, setShowMoreFilters] = useState(false);
@@ -267,9 +285,10 @@ export default function MapPage() {
     () => ({
       // Both statuses selected = no filter, same as none selected.
       trap_status: trapStatuses.length === 1 ? trapStatuses[0] === "on" : undefined,
-      created_after: createdAfter ? new Date(`${createdAfter}T00:00:00Z`).toISOString() : undefined,
+      created_after: installed.start ? new Date(`${installed.start}T00:00:00Z`).toISOString() : undefined,
+      created_before: installed.end ? new Date(Date.parse(`${installed.end}T00:00:00Z`) + 86_400_000).toISOString() : undefined,
     }),
-    [trapStatuses, createdAfter]
+    [trapStatuses, installed]
   );
 
   // The map plots every device, so request a full page (API caps at 100).
@@ -323,7 +342,7 @@ export default function MapPage() {
 
   const activeExtraCount =
     (clusterIds.length > 0 ? 1 : 0) + (trapStatuses.length > 0 ? 1 : 0) +
-    (connectivity.length > 0 ? 1 : 0) + (envFilterActive ? 1 : 0);
+    (connectivity.length > 0 ? 1 : 0) + (envFilterActive ? 1 : 0) + (installed.start || installed.end ? 1 : 0);
 
   const tabs: { label: string; value: TabValue; icon: (active: boolean) => React.ReactNode }[] = [
     { label: "Count", value: "count", icon: (active) => <CountIcon active={active} /> },
@@ -353,7 +372,7 @@ export default function MapPage() {
   const position = getDeviceLatLng(selectedDevice) ?? defaultCenter;
 
   return (
-    <div className="h-full w-full font-raleway relative">
+    <div className="h-full w-full font-raleway relative overflow-hidden">
       <h1 id="page-title" className="sr-only">Map</h1>
       {/* Map fills full area */}
       <div className="absolute rounded-lg inset-0">
@@ -365,13 +384,14 @@ export default function MapPage() {
           onMarkerClick={handleMarkerClick}
           flyToLocation={searchedLocation}
           fitToDevices
+          zoomControlPosition="topright"
         />
       </div>
 
       {/* Floating search bar */}
       <div
         className={`absolute top-4 z-[1000] transition-all duration-300 ease-in-out
-          ${isOpen ? "hidden lg:block left-[420px] right-4" : "left-20 right-4"}`}
+          ${isOpen ? "hidden lg:block left-[420px] right-4" : "left-[72px] right-4"}`}
       >
         <button
           onClick={() => setMobileFiltersOpen((v) => !v)}
@@ -385,36 +405,33 @@ export default function MapPage() {
             </span>
           )}
         </button>
-        <div className={`${mobileFiltersOpen ? "flex" : "hidden"} sm:flex flex-col gap-2`}>
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start gap-3">
-            {/* Location search (geocoding) */}
-            <div className="w-full sm:w-[280px]">
+        <div className={`${mobileFiltersOpen ? "flex" : "hidden"} sm:flex flex-col items-stretch sm:items-end gap-2 sm:w-fit sm:max-w-full`}>
+          {/* One toolbar: place search, device search, filters. */}
+          <div className="w-full sm:w-[640px] max-w-full bg-white rounded-xl shadow-lg p-1 flex flex-col sm:flex-row sm:items-center gap-1">
+            <div className="flex-1 min-w-0">
               <LocationSearch onSelect={setSearchedLocation} />
             </div>
+            <span aria-hidden="true" className="hidden sm:block w-px h-5 bg-gray-200" />
 
-            {/* Device search */}
-            <div className="w-full sm:w-[280px]">
-              <div className="flex items-center bg-white rounded-full shadow-lg px-4 py-2.5 gap-3">
-                <Search size={18} className="text-gray-400 shrink-0" />
+            <div className="flex-1 min-w-0 relative">
+              <div className="flex items-center h-9 px-3 gap-2 rounded-lg focus-within:bg-gray-50">
+                <Search size={16} className="text-gray-400 shrink-0" />
                 <input aria-label="Search devices"
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search device name, UUID..."
-                  className="flex-1 text-sm text-gray-700 placeholder-gray-400 outline-none bg-transparent"
+                  className="flex-1 min-w-0 text-sm text-gray-700 placeholder-gray-400 outline-none bg-transparent"
                 />
-                {isLoading && (
-                  <span className="text-xs text-gray-400 animate-pulse">Loading…</span>
-                )}
+                {isLoading && <Loader2 size={15} className="text-gray-400 animate-spin shrink-0" aria-label="Loading devices" />}
                 {query && (
                   <button onClick={() => setQuery("")} aria-label="Clear search" className="text-gray-400 hover:text-gray-600 transition-colors p-2 -m-2 shrink-0">
-                    <X size={16} />
+                    <X size={15} />
                   </button>
                 )}
               </div>
-              {/* Dropdown search results */}
               {query && filteredDevices.length > 0 && (
-                <div className="mt-1 bg-white rounded-xl shadow-lg overflow-hidden max-h-48 overflow-y-auto">
+                <div className="absolute left-0 right-0 mt-2 bg-white rounded-xl shadow-lg overflow-hidden max-h-60 overflow-y-auto z-[1100]">
                   {filteredDevices.map((d) => (
                     <button
                       key={d.id}
@@ -433,56 +450,32 @@ export default function MapPage() {
               )}
             </div>
 
-            {/* Created-after date */}
-            <div className="w-full sm:w-[170px] relative">
-              <input aria-label="Created after"
-                type="date"
-                value={createdAfter}
-                onChange={(e) => setCreatedAfter(e.target.value)}
-                title="Created after"
-                className="w-full bg-white rounded-full shadow-lg px-4 py-2.5 text-sm text-gray-700 outline-none border border-transparent focus:border-primary"
-              />
-              {createdAfter && (
-                <button
-                  onClick={() => setCreatedAfter("")}
-                  className="absolute right-9 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1.5 -m-1.5"
-                  aria-label="Clear created after"
-                >
-                  <X size={14} />
-                </button>
+            <button
+              onClick={() => setShowMoreFilters((v) => !v)}
+              aria-expanded={showMoreFilters}
+              aria-controls="map-filters"
+              className={`h-9 shrink-0 flex items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors
+                ${showMoreFilters || activeExtraCount > 0 ? "bg-primary text-white" : "text-gray-700 hover:bg-gray-50"}`}
+            >
+              <SlidersHorizontal size={15} />
+              Filters
+              {activeExtraCount > 0 && (
+                <span className="bg-white text-primary text-[11px] font-bold rounded-full size-5 flex items-center justify-center">
+                  {activeExtraCount}
+                </span>
               )}
-            </div>
-
-            {/* More filters toggle — far right */}
-            <div className="w-full sm:w-auto sm:ml-auto">
-              <button
-                onClick={() => setShowMoreFilters((v) => !v)}
-                className={`w-full sm:w-auto flex items-center justify-center gap-2 rounded-full shadow-lg px-4 py-2.5 text-sm font-medium transition-colors
-                  ${showMoreFilters || activeExtraCount > 0
-                    ? "bg-primary text-white"
-                    : "bg-white text-gray-700 hover:bg-gray-50"
-                  }`}
-              >
-                <SlidersHorizontal size={15} />
-                <span className="whitespace-nowrap">More Filters</span>
-                {activeExtraCount > 0 && (
-                  <span className="bg-white text-primary text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                    {activeExtraCount}
-                  </span>
-                )}
-              </button>
-            </div>
+            </button>
           </div>
 
-          {/* Extra filters panel */}
+          {/* Filters panel, under the toolbar's Filters button */}
           {showMoreFilters && (
-            <div className="w-full sm:w-[420px] sm:ml-auto bg-white rounded-2xl shadow-lg p-4">
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Extra Filters</p>
+            <div id="map-filters" className="w-full sm:w-[380px] bg-white rounded-xl shadow-lg p-4 flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold text-gray-800">Filters</p>
                 {activeExtraCount > 0 && (
                   <button
                     onClick={() => {
-                      setClusterIds([]); setTrapStatuses([]); setConnectivity([]);
+                      setClusterIds([]); setTrapStatuses([]); setConnectivity([]); setInstalled({ start: "", end: "" });
                       setTempMin(""); setTempMax(""); setHumidityMin(""); setHumidityMax("");
                     }}
                     className="py-1 text-xs font-medium text-primary hover:underline"
@@ -491,11 +484,12 @@ export default function MapPage() {
                   </button>
                 )}
               </div>
-              <div className="flex flex-col sm:flex-row gap-3">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Only a super admin filters by cluster; everyone else is
                     already scoped to their own cluster server-side. */}
                 {canFilterByCluster && (
-                  <div className="flex-1">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs text-gray-500 mb-1">Clusters</label>
                     <MultiSelectDropdown
                       label="All clusters"
@@ -507,10 +501,10 @@ export default function MapPage() {
                     />
                   </div>
                 )}
-                <div className="flex-1">
+                <div>
                   {/* Trap on/off — NOT what the marker colors show (that's
                       connectivity); keep the labels visibly distinct. */}
-                  <label className="block text-xs text-gray-500 mb-1">Trap Status (on/off)</label>
+                  <label className="block text-xs text-gray-500 mb-1">Trap status</label>
                   <MultiSelectDropdown
                     label="All statuses"
                     options={[
@@ -522,8 +516,8 @@ export default function MapPage() {
                     className="w-full"
                   />
                 </div>
-                <div className="flex-1">
-                  <label className="block text-xs text-gray-500 mb-1">Connectivity (marker color)</label>
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Connectivity (marker colour)</label>
                   <MultiSelectDropdown
                     label="Online & offline"
                     options={[
@@ -535,71 +529,75 @@ export default function MapPage() {
                     className="w-full"
                   />
                 </div>
-              </div>
-              <div className="mt-3">
-                <label className="block text-xs text-gray-500 mb-1">
-                  Environmental range (latest reading; devices without one are hidden while set)
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <input aria-label="Minimum temperature (°C)" type="number" placeholder="Temp ≥ °C" value={tempMin}
-                    onChange={(e) => setTempMin(e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full" />
-                  <input aria-label="Maximum temperature (°C)" type="number" placeholder="Temp ≤ °C" value={tempMax}
-                    onChange={(e) => setTempMax(e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full" />
-                  <input aria-label="Minimum humidity (%)" type="number" placeholder="Humidity ≥ %" value={humidityMin}
-                    onChange={(e) => setHumidityMin(e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full" />
-                  <input aria-label="Maximum humidity (%)" type="number" placeholder="Humidity ≤ %" value={humidityMax}
-                    onChange={(e) => setHumidityMax(e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full" />
+                <div className="sm:col-span-2 relative">
+                  <span className="block text-xs text-gray-500 mb-1">Installed</span>
+                  <DateRangePicker label="Installed date" placeholder="Any date" align="left" fullWidth
+                    value={installed} onChange={setInstalled} />
                 </div>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <p className="text-xs font-medium text-gray-600 -mb-1">
+                  Latest reading <span className="font-normal text-gray-400">(devices without one are hidden while set)</span>
+                </p>
+                {([
+                  ["Temperature", "°C", tempMin, setTempMin, tempMax, setTempMax],
+                  ["Humidity", "%", humidityMin, setHumidityMin, humidityMax, setHumidityMax],
+                ] as const).map(([label, unit, min, setMin, max, setMax]) => (
+                  <div key={label}>
+                    <span className="block text-xs text-gray-500 mb-1">{label} ({unit})</span>
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                      <input aria-label={`Minimum ${label.toLowerCase()} (${unit})`} type="number" placeholder={`Min ${unit}`} value={min}
+                        onChange={(e) => setMin(e.target.value)}
+                        className="h-9 border border-gray-200 rounded-lg px-3 text-sm w-full outline-none focus:border-primary" />
+                      <span className="text-xs text-gray-400">to</span>
+                      <input aria-label={`Maximum ${label.toLowerCase()} (${unit})`} type="number" placeholder={`Max ${unit}`} value={max}
+                        onChange={(e) => setMax(e.target.value)}
+                        className="h-9 border border-gray-200 rounded-lg px-3 text-sm w-full outline-none focus:border-primary" />
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Sidebar */}
+      {/* Open button: floats on the map while the panel is closed. */}
+      {!isOpen && (
+        <button
+          onClick={() => setIsOpen(true)}
+          aria-label="Open panel"
+          aria-expanded={false}
+          aria-controls="map-panel"
+          title="Device details"
+          className="absolute z-[1000] bottom-8 left-3 sm:bottom-auto sm:top-4 sm:left-4 bg-white shadow-lg rounded-full sm:rounded-xl p-3.5 sm:p-2.5 hover:bg-gray-50 transition-colors"
+        >
+          <Logs size={18} />
+        </button>
+      )}
+
+      {/* Panel: slides in from the left (from the bottom on phones). Kept
+          mounted so it can animate; inert while closed. */}
       <div
-        className={`absolute z-[1000] shadow-lg bg-white sm:top-0 sm:h-full sm:rounded-none
-          transition-all duration-300 ease-in-out overflow-hidden flex flex-col
-          ${isOpen ? "bottom-0 left-0 h-1/2 w-full rounded-t-2xl sm:w-[400px]" : "bottom-8 left-3 rounded-full sm:bottom-auto sm:left-0 sm:w-16"}`}
+        id="map-panel"
+        inert={!isOpen}
+        aria-hidden={!isOpen}
+        className={`absolute z-[1000] shadow-lg bg-white overflow-hidden flex flex-col
+          bottom-0 left-0 h-1/2 w-full rounded-t-2xl sm:top-0 sm:h-full sm:w-[400px] sm:rounded-none
+          transition-transform duration-300 ease-out motion-reduce:transition-none
+          ${isOpen ? "translate-y-0 sm:translate-x-0" : "translate-y-full sm:translate-y-0 sm:-translate-x-full"}`}
       >
-        {/* Toggle button */}
-        <div className={`w-full flex shrink-0 ${isOpen ? "justify-end p-4" : "justify-center p-1.5 sm:p-4"} items-center`}>
+        <div className="w-full flex shrink-0 justify-end items-center p-4">
           <button
-            onClick={() => setIsOpen(!isOpen)}
-            aria-label={isOpen ? "Close panel" : "Open panel"}
-            aria-expanded={isOpen}
-            className="p-2.5 -m-1.5 rounded-md hover:bg-gray-200 transition-colors"
+            onClick={() => setIsOpen(false)}
+            aria-label="Close panel"
+            title="Close panel"
+            className="rounded-lg hover:bg-gray-100 transition-colors p-2.5 -m-1.5"
           >
-            {isOpen ? <X size={20} /> : <Logs size={20} />}
+            <X size={20} />
           </button>
         </div>
-
-        {/* Content — only rendered when open */}
-        {isOpen && (
-          <>
-            {/* Selected device header */}
-            {selectedDevice && (
-              <div className="px-4 pb-3 shrink-0">
-                <div className="bg-primary/5 rounded-xl px-3 py-2.5 flex items-center justify-between">
-                  <div>
-                    <p className="text-xs text-gray-500">Selected Device</p>
-                    <p className="text-sm font-semibold text-gray-900">{selectedDevice.name}</p>
-                    <p className="text-xs text-gray-400">{locationLabel(selectedDevice)}</p>
-                  </div>
-                  <button
-                    onClick={() => setSelectedDevice(null)}
-                    className="text-gray-400 hover:text-gray-600 p-2 -m-2 shrink-0"
-                    aria-label="Deselect device"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              </div>
-            )}
 
             {/* Tab switcher */}
             <div className="px-4 pb-3 shrink-0">
@@ -650,8 +648,6 @@ export default function MapPage() {
                 )}
               </div>
             </div>
-          </>
-        )}
       </div>
     </div>
   );

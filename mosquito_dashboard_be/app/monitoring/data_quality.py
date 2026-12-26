@@ -11,10 +11,10 @@ LIVE_MOSQUITO_EVENT); test-mode readings are reported separately. Rows an
 admin excluded from analysis DO count here — this reports what the device
 sent — and are also counted separately (excluded_readings/_detections).
 """
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, case, extract, func, or_
 from sqlalchemy.orm import Session
 
@@ -41,7 +41,25 @@ router = APIRouter()
 # clock_ahead (device clock running fast; ingest and import keep its time).
 CLOCK_AHEAD_TOLERANCE = timedelta(minutes=5)
 
+# Clock behind: a trap with signal delivers its quickest readings within
+# seconds, so the SMALLEST delay in the window bounds how far its clock lags.
+# If even that is over 10 minutes, the clock is behind (or the trap never
+# uploads live). Needs a few measured readings so one late batch can't decide.
+CLOCK_BEHIND_AFTER = timedelta(minutes=10)
+CLOCK_MIN_READINGS = 10
+
+
+def clock_status(measured: int, min_delay_s, ahead_count: int) -> str:
+    """ok | ahead | behind | not_measured, from the window's delay figures."""
+    if ahead_count > 0:
+        return "ahead"        # a reading dated after it arrived can't be right
+    if measured < CLOCK_MIN_READINGS or min_delay_s is None:
+        return "not_measured"
+    return "behind" if min_delay_s > CLOCK_BEHIND_AFTER.total_seconds() else "ok"
+
 # Sensor columns reported in null_pct, keyed by the name the API returns.
+# Only fields the trap actually sends (MQTT_Schema_Reference.pdf): light and
+# rainfall aren't in the schema, so their absence is not a data problem.
 NULL_FIELDS = {
     "external_temperature": SensorDeviceReading.external_temperature,
     "internal_temperature": SensorDeviceReading.internal_temperature,
@@ -49,7 +67,6 @@ NULL_FIELDS = {
     "internal_humidity": SensorDeviceReading.internal_humidity,
     "external_pressure": SensorDeviceReading.external_pressure,
     "internal_pressure": SensorDeviceReading.internal_pressure,
-    "external_light": SensorDeviceReading.external_light,
     "battery_voltage": SensorDeviceReading.battery_voltage,
     "battery_pct": SensorDeviceReading.battery_pct,
     "esp1_link_alive": SensorDeviceReading.esp1_link_alive,
@@ -113,6 +130,7 @@ def build_report(session: Session, scope: Optional[set[int]], days: int,
             SensorDeviceReading.device_id,
             func.count(SensorDeviceReading.id),
             func.max(SensorDeviceReading.timestamp),
+            func.min(SensorDeviceReading.timestamp),
             _count_if(or_(temperature < limits.temp_min, temperature > limits.temp_max)),
             _count_if(or_(humidity < limits.humidity_min, humidity > limits.humidity_max)),
             _count_if(or_(SensorDeviceReading.battery_pct < 0, SensorDeviceReading.battery_pct > 100)),
@@ -151,6 +169,19 @@ def build_report(session: Session, scope: Optional[set[int]], days: int,
         .subquery()
     )
     threshold_s = OFFLINE_AFTER_MIN * 60
+    # 3a. Last live reading BEFORE the window: a silence that started before
+    # the period and ran into it (or through all of it) still counts, clipped
+    # to the window. Uses the (device_id, timestamp) index.
+    before = dict(
+        session.query(SensorDeviceReading.device_id, func.max(SensorDeviceReading.timestamp))
+        .filter(
+            SensorDeviceReading.device_id.in_(ids),
+            SensorDeviceReading.timestamp < window_start,
+            LIVE_SENSOR_READING,
+        )
+        .group_by(SensorDeviceReading.device_id)
+        .all()
+    )
     gaps = {
         device_id: (longest, over)
         for device_id, longest, over in session.query(
@@ -293,10 +324,20 @@ def build_report(session: Session, scope: Optional[set[int]], days: int,
     )
 
     for d in devices:
-        total, last_at, temp_oor, hum_oor, batt_oor, excl, *non_null = sensor.get(d.id, (0, None, 0, 0, 0, 0))
+        total, last_at, first_at, temp_oor, hum_oor, batt_oor, excl, *non_null = sensor.get(
+            d.id, (0, None, None, 0, 0, 0, 0))
         longest, over = gaps.get(d.id, (None, None))
         if longest is not None:
             longest = float(longest)  # Postgres EXTRACT returns numeric
+        # Silence running into the window from before it: judged on its full
+        # length (prev reading → first reading in the window, or → window end
+        # if none), measured only inside the window.
+        prev = before.get(d.id)
+        if prev is not None:
+            gap_end = first_at or window_end
+            if (gap_end - prev).total_seconds() > threshold_s:
+                over = (over or 0) + 1
+                longest = max(longest or 0.0, (gap_end - window_start).total_seconds())
         # A device that has gone quiet is still in a silence right now.
         ongoing = (window_end - last_at).total_seconds() if last_at else None
         if ongoing is not None and ongoing > threshold_s:
@@ -332,6 +373,7 @@ def build_report(session: Session, scope: Optional[set[int]], days: int,
                              if rate_seconds else None),
             delayed_over_threshold=delayed,
             clock_ahead_count=clock_ahead.get(d.id, 0),
+            clock_status=clock_status(measured, min_d, clock_ahead.get(d.id, 0)),
             detections=det_total,
             detections_missing_p_mosq=det_no_p,
             detections_missing_genus=det_no_genus,
@@ -342,10 +384,36 @@ def build_report(session: Session, scope: Optional[set[int]], days: int,
     return report
 
 
+# Longest window one report may cover (preset or custom).
+MAX_DAYS = 90
+
+
 @router.get("/data-quality", response_model=DataQualityReport)
 def data_quality(
-    days: int = Query(default=7, ge=1, le=90),
+    days: int = Query(default=7, ge=1, le=MAX_DAYS),
+    start_date: Optional[date] = Query(None, description="Custom range, first day (UTC). Pair with end_date; overrides days."),
+    end_date: Optional[date] = Query(None, description="Custom range, last day included (UTC)."),
     session: Session = Depends(get_db),
     current_user: UserResponse = Depends(require_admin),
 ):
-    return build_report(session, report_scope(current_user), days)
+    scope = report_scope(current_user)
+    if start_date is None and end_date is None:
+        return build_report(session, scope, days)
+    start, end = custom_window(start_date, end_date, datetime.utcnow())
+    return build_report(session, scope, max(1, (end - start).days), now=end, start=start)
+
+
+def custom_window(start_date: Optional[date], end_date: Optional[date],
+                  now: datetime, max_days: int = MAX_DAYS) -> tuple[datetime, datetime]:
+    """Whole UTC days start_date..end_date (end included), clipped at now."""
+    if start_date is None or end_date is None:
+        raise HTTPException(422, "start_date and end_date must be provided together.")
+    if start_date > end_date:
+        raise HTTPException(422, "start_date must not be after end_date.")
+    if (end_date - start_date).days + 1 > max_days:
+        raise HTTPException(422, f"A custom range can cover at most {max_days} days.")
+    start = datetime.combine(start_date, datetime.min.time())
+    if start >= now:
+        raise HTTPException(422, "start_date is in the future.")
+    end = min(datetime.combine(end_date + timedelta(days=1), datetime.min.time()), now)
+    return start, end

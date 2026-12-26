@@ -15,7 +15,7 @@ per-detection ground truth exists in the system. Scoped by visible_cluster_ids
 (own cluster + public; super admin all). Live detections only.
 """
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -27,8 +27,8 @@ from app.authentication.enums import UserRole
 from app.authentication.schema import UserResponse
 from app.core.database import get_db
 from app.core.security.permissions import visible_cluster_ids
-from app.device.models import ANALYSIS_MOSQUITO_EVENT, Device, MosquitoEvent, MosquitoIndividualReading
-from app.monitoring.data_quality import _count_if, report_scope
+from app.device.models import ANALYSIS_ANY_MOSQUITO_EVENT, REJECTED_READING, Device, MosquitoEvent, MosquitoIndividualReading
+from app.monitoring.data_quality import _count_if, custom_window, report_scope
 from app.monitoring.system_performance import Measure, build_measures
 from app.trap_counts.models import ManualTrapCount
 from app.trap_counts.routes import compare_collections, require_member
@@ -87,6 +87,7 @@ class ConfidenceReport(BaseModel):
     binary_decision_true: int
     binary_decision_false: int
     binary_decision_missing: int
+    not_counted: int  # the model said "not a mosquito" (REJECTED_READING): left out of every count
     inference_ms: InferenceStats
     age_group_reported: int  # detections with a non-empty age_group
     by_genus: list[GenusRow]
@@ -106,16 +107,18 @@ class CollectionRow(BaseModel):
     period_start: datetime
     period_end: datetime
     device_reporting: bool
+    longest_gap_minutes: Optional[int] = None
     manual_total: int
     ai_total: int
     abs_difference: int
+    ai_not_sure: int = 0
 
 
 class AgreementReport(BaseModel):
     collection_rule: str
-    # Collections whose device sent no live sensor data in the period: their
-    # AI count of 0 means "not reporting", so they are listed but left out of
-    # every figure below.
+    # Collections where the trap didn't report throughout (see
+    # trap_counts.COVERAGE_MAX_GAP) are listed but left out of every figure below:
+    # their AI count is incomplete.
     collections: list[CollectionRow]
     collections_compared: int
     collections_not_reporting: int
@@ -126,12 +129,15 @@ class AgreementReport(BaseModel):
     ai_total: int
     abs_difference: int         # Σ |ai − manual| per group — errors never cancel
     by_genus: list[GenusAgreement]
+    ai_not_sure: int = 0        # AI detections unsure of genus/sex in compared collections, never matched
+    staff_only: int = 0         # staff "other" genus / "unknown" sex, never matched
 
 
 class Target(BaseModel):
     name: str
     target_pct: int
-    status: Literal["not_measurable_yet"]
+    # not_reported: the trap sends nothing for this, so there is nothing to check.
+    status: Literal["not_measurable_yet", "not_reported"]
     reason: str
 
 
@@ -183,14 +189,14 @@ def _confidence(session: Session, scope: Optional[set[int]], start: datetime, en
             .select_from(MosquitoEvent)
             .join(Device, Device.id == MosquitoEvent.device_id)
             .outerjoin(R, R.batch_id == MosquitoEvent.id)  # no reading row → every value missing
-            .filter(MosquitoEvent.timestamp >= start, MosquitoEvent.timestamp <= end, ANALYSIS_MOSQUITO_EVENT)
+            .filter(MosquitoEvent.timestamp >= start, MosquitoEvent.timestamp <= end, ANALYSIS_ANY_MOSQUITO_EVENT)
         )
         return q.filter(Device.cluster_id.in_(scope)) if scope is not None else q
 
     p = R.p_mosq
     p_ok = and_(p >= 0, p <= 1)
     ms_ok = R.inference_ms >= 0
-    (total, p_n, p_mean, below, *bucket_counts, dec_true, dec_false,
+    (total, p_n, p_mean, below, *bucket_counts, dec_true, dec_false, not_counted,
      ms_n, ms_mean, ms_max, age_n) = base(
         func.count(MosquitoEvent.id),
         _count_if(p_ok),
@@ -200,6 +206,7 @@ def _confidence(session: Session, scope: Optional[set[int]], start: datetime, en
           for _, lo, hi in BUCKETS],
         _count_if(R.binary_decision.is_(True)),
         _count_if(R.binary_decision.is_(False)),
+        _count_if(REJECTED_READING),
         _count_if(ms_ok),
         func.avg(case((ms_ok, R.inference_ms))),
         func.max(case((ms_ok, R.inference_ms))),
@@ -226,6 +233,7 @@ def _confidence(session: Session, scope: Optional[set[int]], start: datetime, en
         genus_confidence=_key_stats(genus_c), sex_confidence=_key_stats(sex_c),
         binary_decision_true=dec_true, binary_decision_false=dec_false,
         binary_decision_missing=total - dec_true - dec_false,
+        not_counted=not_counted,
         inference_ms=InferenceStats(measured=ms_n, missing=total - ms_n,
                                     mean_ms=_round(ms_mean, 1), max_ms=ms_max),
         age_group_reported=age_n,
@@ -265,8 +273,10 @@ def _agreement(collections: list) -> AgreementReport:
         collections=[CollectionRow(device_id=c.device_id, device_name=c.device_name,
                                    period_start=c.period_start, period_end=c.period_end,
                                    device_reporting=c.device_reporting,
+                                   longest_gap_minutes=c.longest_gap_minutes,
                                    manual_total=c.manual_total, ai_total=c.ai_total,
-                                   abs_difference=sum(abs(g.difference) for g in c.groups))
+                                   abs_difference=sum(abs(g.difference) for g in c.groups),
+                                   ai_not_sure=c.ai_not_sure)
                      for c in collections],
         collections_compared=len(compared),
         collections_not_reporting=len(collections) - len(compared),
@@ -274,6 +284,8 @@ def _agreement(collections: list) -> AgreementReport:
         exact_match_share=round(exact / len(groups), 4) if groups else None,
         manual_total=sum(g.manual for g in groups), ai_total=sum(g.ai for g in groups),
         abs_difference=sum(abs(g.difference) for g in groups),
+        ai_not_sure=sum(c.ai_not_sure for c in compared),
+        staff_only=sum(g.manual for c in compared for g in c.staff_only),
         by_genus=[GenusAgreement(genus=g, groups=n, manual=m, ai=a, abs_difference=d)
                   for g, (n, m, a, d) in per_genus.items()],
     )
@@ -285,21 +297,27 @@ def _targets(age_group_reported: int) -> list[Target]:
                      "counts only give count agreement, and mean confidence is not accuracy.",
         "sex": "Needs each detection's sex checked by a person. Manual counts by sex give count "
                "agreement only.",
-        "infection": "Devices don't report infection status, and no infection test results are entered.",
-        "age": ("No detection in this period has an age value (age_group is empty), so there is "
-                "nothing to measure." if age_group_reported == 0 else
+        "infection": "The trap doesn't report infection, and no infection test results are entered.",
+        "age": ("The trap doesn't report age: the field is always blank." if age_group_reported == 0 else
                 f"{age_group_reported} detections report an age, but none is checked against a "
                 "person's assessment."),
     }
-    return [Target(name=n, target_pct=pct, status="not_measurable_yet", reason=reasons[n])
+    not_reported = {"infection"} | ({"age"} if age_group_reported == 0 else set())
+    return [Target(name=n, target_pct=pct, reason=reasons[n],
+                   status="not_reported" if n in not_reported else "not_measurable_yet")
             for n, pct in TARGETS]
 
 
 def build_report(session: Session, scope: Optional[set[int]], days: int,
                  now: Optional[datetime] = None, *,
-                 device_scope: Optional[set[int]], device_measures: bool) -> ModelPerformanceReport:
+                 device_scope: Optional[set[int]], device_measures: bool,
+                 start: Optional[datetime] = None) -> ModelPerformanceReport:
     window_end = now or datetime.utcnow()
-    window_start = window_end - timedelta(days=days)
+    window_start = start or window_end - timedelta(days=days)
+    period = None
+    if start is not None:  # custom range: name the dates, not "Last N days"
+        last_day = (window_end - timedelta(microseconds=1)).date()
+        period = f"{window_start:%d %b %Y} – {last_day:%d %b %Y}"
     confidence = _confidence(session, scope, window_start, window_end)
     targets = _targets(confidence.age_group_reported)
     collections, site_of = _collections(session, scope, window_start, window_end)
@@ -310,16 +328,22 @@ def build_report(session: Session, scope: Optional[set[int]], days: int,
         agreement=_agreement(collections),
         targets=targets,
         system=build_measures(session, device_scope, device_measures, window_start, window_end, days,
-                              targets, collections, site_of),
+                              targets, collections, site_of, period),
     )
 
 
 @router.get("/model-performance", response_model=ModelPerformanceReport)
 def model_performance(
     days: int = Query(default=30, ge=1, le=365),
+    start_date: Optional[date] = Query(None, description="Custom range, first day (UTC). Pair with end_date; overrides days."),
+    end_date: Optional[date] = Query(None, description="Custom range, last day included (UTC)."),
     session: Session = Depends(get_db),
     current_user: UserResponse = Depends(require_member),
 ):
-    return build_report(session, visible_cluster_ids(session, current_user), days,
-                        device_scope=report_scope(current_user),
-                        device_measures=current_user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN))
+    kwargs = dict(device_scope=report_scope(current_user),
+                  device_measures=current_user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN))
+    scope = visible_cluster_ids(session, current_user)
+    if start_date is None and end_date is None:
+        return build_report(session, scope, days, **kwargs)
+    start, end = custom_window(start_date, end_date, datetime.utcnow(), max_days=365)
+    return build_report(session, scope, max(1, (end - start).days), now=end, start=start, **kwargs)

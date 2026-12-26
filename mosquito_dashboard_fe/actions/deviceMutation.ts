@@ -111,3 +111,17 @@ export async function setRowExclusion(kind: ExclusionKind, deviceUuid: string, r
         ? apiFetch(`${base}/include`, { method: "PATCH" })
         : apiFetch(`${base}/exclude`, { method: "PATCH", body: JSON.stringify({ reason }) });
 }
+
+/** Correct sensor values of one reading (reason required). The value as
+ * received is kept server-side; `revert` puts fields back to it. */
+export async function correctSensorReading(deviceUuid: string, readingId: number,
+    body: { changes: Record<string, number | null>; revert: string[]; reason: string }) {
+    return apiFetch(`/devices/uuid/${encodeURIComponent(deviceUuid)}/sensor-readings/${readingId}/corrections`, {
+        method: "POST", body: JSON.stringify(body),
+    });
+}
+
+/** Refused (409) while the cluster still has devices; members/admins are unassigned. */
+export async function deleteDeviceCluster(clusterId: string | number) {
+    return apiFetch(`/devices/clusters/${clusterId}`, { method: "DELETE" });
+}

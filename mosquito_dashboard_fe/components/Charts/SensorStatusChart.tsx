@@ -1,15 +1,18 @@
 "use client";
 
 import {
-  LineChart,
-  Line,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
   ResponsiveContainer,
   Tooltip,
+  ReferenceLine,
 } from "recharts";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { niceStep } from "@/lib/chartTicks";
+import { CylinderGradient, CylinderSegment, cylinderId, type SegmentProps } from "./Cylinder3D";
 import Skeleton from "react-loading-skeleton";
 
 export type SensorStatusGroupBy = "day" | "month" | "year";
@@ -21,24 +24,37 @@ export type SensorStatusPoint = {
   off_count: number;
 };
 
+const ON_COLOR = "#22C55E";
+const OFF_COLOR = "#EF4444";
+// Enough bars to show the trend; more just turns them into hairlines.
+const MAX_BARS = 15;
+
 function StatusTooltip({
   active,
   payload,
 }: {
   active?: boolean;
-  payload?: Array<{ payload?: SensorStatusPoint } & Record<string, unknown>>;
+  payload?: Array<{ payload?: SensorStatusPoint }>;
 }) {
-  if (!active || !payload?.length) return null;
   const point = payload?.[0]?.payload;
-  if (!point) return null;
+  if (!active || !point) return null;
+  const total = point.on_count + point.off_count;
 
   return (
-    <div className="px-4 py-2.5 rounded-2xl bg-white text-sm shadow-lg border border-gray-200">
-      <div className="text-gray-500 text-xs mb-0.5">{point.tooltipLabel ?? point.xLabel}</div>
-      <div className="flex gap-3">
-        <span className="text-green-600 font-semibold">On: {point.on_count}</span>
-        <span className="text-red-500 font-semibold">Off: {point.off_count}</span>
-      </div>
+    <div className="rounded-lg bg-primary px-3 py-2 text-white shadow-xl ring-2 ring-white">
+      <div className="text-[11px] text-white/75">{point.tooltipLabel ?? point.xLabel}</div>
+      {total === 0 ? (
+        <div className="text-sm font-semibold">No data yet</div>
+      ) : total === 1 ? (
+        <div className="text-sm font-semibold">Trap {point.on_count ? "on" : "off"}</div>
+      ) : (
+        <div className="text-sm font-semibold font-mulish tabular-nums">
+          {point.on_count} of {total} <span className="text-xs font-normal text-white/80">traps on</span>
+        </div>
+      )}
+      {total > 1 && point.off_count > 0 && (
+        <div className="text-[11px] text-white/75 tabular-nums">{point.off_count} off</div>
+      )}
     </div>
   );
 }
@@ -49,7 +65,11 @@ export default function SensorStatusChart({
   onGroupByChange,
   isLoading,
   hideFilter,
+  title = "Sensor Status Over Time",
+  subtitle = "Traps on (up) vs off (down) at each point in time",
 }: {
+  title?: string;
+  subtitle?: string;
   data?: SensorStatusPoint[];
   groupBy?: SensorStatusGroupBy;
   onGroupByChange?: (value: SensorStatusGroupBy) => void;
@@ -59,21 +79,30 @@ export default function SensorStatusChart({
   const [range, setRange] = useState<SensorStatusGroupBy>("month");
   const effectiveRange = groupBy ?? range;
 
-  const maxValue = Math.max(
-    0,
-    ...data.map((p) => Math.max(p.on_count ?? 0, p.off_count ?? 0))
-  );
-  const yMax = Math.max(1, Math.ceil(maxValue * 1.2));
+  // Diverging bars: ON grows up from the centre line, OFF grows down (stored
+  // negative so Recharts' sign stacking draws it below zero). Axis is symmetric
+  // and only ever as tall as the fleet — on + off is the trap count.
+  // Each point is a snapshot at one instant, so thinning keeps real snapshots
+  // (every k-th, always the latest) rather than averaging into fake counts.
+  const chartData = useMemo(() => {
+    const k = Math.ceil(data.length / MAX_BARS);
+    const kept = k <= 1 ? data : data.filter((_, i) => (data.length - 1 - i) % k === 0);
+    return kept.map((p) => ({ ...p, off_down: -p.off_count }));
+  }, [data]);
+  const fleet = Math.max(1, ...data.map((p) => p.on_count + p.off_count));
+  const step = niceStep(fleet / 2);
+  const yMax = step * Math.ceil(fleet / step);
+  const yTicks = Array.from({ length: (2 * yMax) / step + 1 }, (_, i) => -yMax + i * step);
 
   return (
-    <div className="bg-white rounded-lg font-raleway shadow-md p-4 sm:p-8 w-full">
+    <div data-export="sensor" className="bg-white rounded-2xl shadow-sm border border-gray-100 font-raleway p-4 sm:p-6 w-full">
       {/* Header */}
-      <div className="flex flex-wrap gap-3 justify-between items-center mb-6">
-        <div>
-          <h2 className="text-base font-semibold ">
-            Sensor Status Over Time
+      <div className="flex items-start justify-between gap-3 mb-4 pb-4 border-b border-gray-100">
+        <div className="min-w-0">
+          <h2 className="font-raleway text-base font-semibold text-gray-800">
+            {title}
           </h2>
-          <p className="text-xs text-gray-400 mt-0.5">How many traps were switched on vs off at each point in time</p>
+          <p className="text-[13px] text-gray-400 mt-0.5">{subtitle}</p>
         </div>
 
         {!hideFilter && (
@@ -84,7 +113,7 @@ export default function SensorStatusChart({
               if (onGroupByChange) onGroupByChange(next);
               else setRange(next);
             }}
-            className="border border-gray rounded-lg focus:ring-0 focus:outline-none focus:border-primary px-4 py-2 text-sm text-gray-700"
+            className="control shrink-0 focus:outline-none focus:border-primary"
           >
             <option value="year">Last Year</option>
             <option value="month">Last Month</option>
@@ -93,63 +122,67 @@ export default function SensorStatusChart({
         )}
       </div>
 
-      <div className="border-t border-gray mb-6"></div>
-
       {/* Chart */}
-      <div className="w-full h-[240px] sm:h-[350px]">
+      <div className="w-full h-[220px] sm:h-[280px]">
         {isLoading ? (
           <div className="w-full h-full flex items-center justify-center bg-gray-50/30 rounded-xl">
              <Skeleton width="100%" height="100%" />
           </div>
         ) : (
           <ResponsiveContainer>
-            <LineChart aria-label="Sensor Status Over Time. How many traps were switched on vs off at each point in time" data={data}>
-              <CartesianGrid strokeDasharray="5 5" vertical={false} />
+            <BarChart
+              aria-label="Sensor Status Over Time. Traps switched on (above the line) vs off (below) at each point in time"
+              data={chartData}
+              stackOffset="sign"
+              barCategoryGap="30%"
+              maxBarSize={36}
+              margin={{ top: 8, right: 0, bottom: 0, left: 0 }}
+            >
+              <CartesianGrid stroke="#F1F2F5" vertical={false} />
               <XAxis
                 dataKey="xLabel"
-                tick={{ fill: "#6B7280" }}
+                tick={{ fill: "#6B7280", fontSize: 12 }}
+                tickMargin={10}
+                minTickGap={16}
                 axisLine={false}
                 tickLine={false}
-                fontSize={12}
               />
               <YAxis
-                domain={[0, yMax]}
+                width="auto"
+                domain={[-yMax, yMax]}
+                ticks={yTicks}
                 allowDecimals={false}
-                tick={{ fill: "#6B7280" }}
+                tickFormatter={(v: number) => String(Math.abs(v))}
+                tick={{ fill: "#6B7280", fontSize: 12 }}
+                tickMargin={8}
                 axisLine={false}
                 tickLine={false}
-                fontSize={12}
               />
-              <Tooltip content={<StatusTooltip />} />
-
-              <Line
-                type="monotone"
-                dataKey="off_count"
-                stroke="#EF4444"
-                strokeWidth={3}
-                dot={false}
-              />
-              <Line
-                type="monotone"
-                dataKey="on_count"
-                stroke="#22C55E"
-                strokeWidth={3}
-                dot={false}
-              />
-            </LineChart>
+              <Tooltip content={<StatusTooltip />} cursor={{ fill: "#6B7280", fillOpacity: 0.06 }} wrapperStyle={{ outline: "none" }} />
+              <ReferenceLine y={0} stroke="#9CA3AF" />
+              <defs>
+                <CylinderGradient id={cylinderId(ON_COLOR)} color={ON_COLOR} />
+                <CylinderGradient id={cylinderId(OFF_COLOR)} color={OFF_COLOR} />
+              </defs>
+              {/* "On" stands on the zero line with a lid; "Off" hangs below it. */}
+              <Bar dataKey="on_count" name="On" stackId="s" fill={ON_COLOR} animationDuration={1000} animationEasing="ease-out"
+                shape={(p: SegmentProps) => <CylinderSegment {...p} color={ON_COLOR} gradientId={cylinderId(ON_COLOR)} isTop />} />
+              <Bar dataKey="off_down" name="Off" stackId="s" fill={OFF_COLOR} animationDuration={1000} animationEasing="ease-out"
+                shape={(p: SegmentProps) => <CylinderSegment {...p} color={OFF_COLOR} gradientId={cylinderId(OFF_COLOR)} isTop={false} />} />
+            </BarChart>
           </ResponsiveContainer>
         )}
       </div>
 
       {/* Legend */}
-      <div className="flex justify-center gap-8 mt-6">
+      <div className="flex justify-center gap-6 mt-4 text-xs text-gray-600">
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-          <span className="text-gray-600">on</span>
+          <span className="size-2.5 rounded-sm" style={{ backgroundColor: ON_COLOR }} />
+          On
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 bg-red-500 rounded-full"></div>
-          <span className="text-gray-600">off</span>
+          <span className="size-2.5 rounded-sm" style={{ backgroundColor: OFF_COLOR }} />
+          Off
         </div>
       </div>
     </div>

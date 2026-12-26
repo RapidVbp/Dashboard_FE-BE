@@ -30,7 +30,7 @@ const ROUTE_ROLES: { prefix: string; allow: Role[] }[] = [
 ]
 
 // Guests may only browse the public read-only pages: Dashboard, Devices
-// (viewing, never add/edit) and Historical Data. Everything else redirects
+// (viewing, never add/edit) and the Data page's mosquito tab. Everything else redirects
 // home. (The backend rejects guest requests everywhere else anyway.)
 function isGuestAllowedPath(pathname: string): boolean {
   if (pathname === "/") return true

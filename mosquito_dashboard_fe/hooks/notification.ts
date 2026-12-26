@@ -200,6 +200,7 @@ export const useMarkAllRead = () => {
 export const useArchive = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Notification archived" } },
         mutationFn: (id: number) => archiveNotification(id),
         onMutate: (id) => {
             patchNotificationLists(queryClient, (items) =>
@@ -215,6 +216,7 @@ export const useArchive = () => {
 export const useUnarchive = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Notification restored" } },
         mutationFn: (id: number) => unarchiveNotification(id),
         onMutate: (id) => {
             patchNotificationLists(queryClient, (items) =>
@@ -244,6 +246,7 @@ export const useSetHandled = () => {
 export const useDeleteNotification = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Notification deleted" } },
         mutationFn: (id: number) => deleteNotification(id),
         onMutate: (id) => {
             let removedUnread = false
@@ -263,6 +266,7 @@ export const useDeleteNotification = () => {
 export const useUpdatePreferences = () => {
     const queryClient = useQueryClient()
     return useMutation({
+        meta: { toast: { title: "Notification preferences saved" } },
         mutationFn: (data: UpdateNotificationPreferencesPayload) =>
             updateNotificationPreferences(data),
         onMutate: (data) => {
@@ -290,6 +294,7 @@ export const useAlertSettings = (enabled: boolean) => {
 export const useUpdateAlertSettings = () => {
   const queryClient = useQueryClient()
   return useMutation({
+      meta: { toast: { title: "Alert settings saved" } },
     mutationFn: (changes: Record<string, number>) => updateAlertSettings(changes),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["alert-settings"] })

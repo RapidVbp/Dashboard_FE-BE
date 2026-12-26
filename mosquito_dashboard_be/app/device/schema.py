@@ -1,4 +1,5 @@
-from pydantic import BaseModel, EmailStr,Field,field_validator,ConfigDict,computed_field,model_serializer
+from pydantic import BaseModel, EmailStr,Field,field_validator,model_validator,ConfigDict,computed_field,model_serializer
+import math
 from typing import Union,Optional
 from datetime import datetime, timezone, timedelta
 import os
@@ -145,7 +146,8 @@ class SensorDataPayload(BaseModel):
     humidity_internal: float
     pressure_internal: float
     pressure_external: float
-    external_light: float = 0.0
+    # Not in the MQTT schema: blank when not sent, never a fake 0 lux.
+    external_light: Optional[float] = None
     battery: float
     # battery_pct: 0-100, already normalised for the device's configured
     # battery profile — see MQTT_Schema_Reference.pdf.
@@ -207,6 +209,10 @@ class SensorDataResponse(UploadTiming):
     # Filled only for viewers who manage the device's cluster (see
     # DeviceService._fill_excluder_names); null for everyone else.
     excluded_by_name: Optional[str] = None
+    # Fields changed by an authorised correction -> value as received (null =
+    # none was received). Empty = uncorrected. Filled by
+    # DeviceService._fill_original_values.
+    original_values: dict[str, Optional[float]] = Field(default_factory=dict)
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -224,6 +230,59 @@ class ExclusionRequest(BaseModel):
         if not v:
             raise ValueError("reason must not be blank")
         return v
+
+
+# Sensor values an admin may correct (column / wire name -> value type).
+# Not classifications, timestamps, trap_status or esp1_link_alive.
+CORRECTABLE_FIELDS: dict[str, type] = {
+    "external_temperature": float, "internal_temperature": float,
+    "external_humidity": float, "internal_humidity": float,
+    "external_pressure": float, "internal_pressure": float,
+    "external_light": float, "battery_voltage": float, "battery_pct": int,
+}
+
+
+class SensorReadingCorrectionRequest(ExclusionRequest):
+    """`changes`: field -> new value. null is allowed: "no valid reading" is
+    the honest correction when the true value is unknown (never a guess).
+    `revert`: fields to put back to the value as received."""
+    changes: dict[str, Optional[float]] = Field(default_factory=dict)
+    revert: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check(self):
+        fields = list(self.changes) + self.revert
+        if not fields:
+            raise ValueError("nothing to correct: give changes or revert")
+        bad = [f for f in fields if f not in CORRECTABLE_FIELDS]
+        if bad:
+            raise ValueError(f"not correctable: {', '.join(bad)}")
+        if len(set(fields)) != len(fields):
+            raise ValueError("a field appears more than once")
+        for f, v in self.changes.items():
+            if v is None:
+                continue
+            if not math.isfinite(v):
+                raise ValueError(f"{f}: must be a finite number")
+            if CORRECTABLE_FIELDS[f] is int:
+                # Same bounds as ingestion (SensorDataPayload.battery_pct).
+                if v != int(v) or not 0 <= v <= 100:
+                    raise ValueError(f"{f}: must be a whole number 0-100")
+                self.changes[f] = int(v)
+        return self
+
+
+class SensorReadingCorrectionResponse(BaseModel):
+    id: int
+    reading_id: int
+    field: str
+    original_value: Optional[float] = None
+    corrected_value: Optional[float] = None
+    reason: str
+    corrected_by_name: Optional[str] = None
+    corrected_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class SensorReadingWithDeviceResponse(SensorDataResponse, HidesDeviceUuidFromGuests):
@@ -342,6 +401,7 @@ class MosquitoEventResponse(UploadTiming, HidesDeviceUuidFromGuests):
     timestamp: datetime = Field(..., description="When the event batch was recorded")
     count: int = Field(..., description="Number of mosquitoes detected in this event")
     device_uuid: Optional[str] = None
+    device_name: Optional[str] = None
     cluster_id: Optional[int] = Field(None, description="The device's cluster")
     mosquito_reading: Optional[MosquitoIndividualResponse] = Field(
         default=None,

@@ -4,7 +4,7 @@ from typing import Optional, List
 from app.crud.base import BaseRepository
 from app.device.models import (
     Device, DeviceCluster, SensorDeviceReading, MosquitoEvent, MosquitoIndividualReading,
-    LIVE_MOSQUITO_EVENT, LIVE_SENSOR_READING, ANALYSIS_SENSOR_READING, DEVICE_SENT_SENSOR_READING,
+    LIVE_MOSQUITO_EVENT, LIVE_SENSOR_READING, ANALYSIS_SENSOR_READING, DEVICE_SENT_SENSOR_READING, REJECTED_READING, is_rejected,
 )
 from app.device.schema import DeviceCreate, DeviceUpdate,SensorDataPayload,MosquitoEventPayload
 from datetime import datetime, timezone
@@ -146,6 +146,7 @@ class DeviceRepository(BaseRepository[Device]):
             longitude: Optional[float] = None,
             cluster_id: "Optional[int | List[int]]" = None,
             created_after: Optional[datetime] = None,
+            created_before: Optional[datetime] = None,
             trap_status: Optional[bool] = None,
     ) -> List[Device]:
         query = self.session.query(Device)
@@ -176,6 +177,8 @@ class DeviceRepository(BaseRepository[Device]):
             query = query.filter(Device.longitude == longitude)
         if created_after is not None:
             query = query.filter(Device.created_at >= created_after)
+        if created_before is not None:
+            query = query.filter(Device.created_at < created_before)
         if cluster_id is not None:
             # Accepts a single id or a multi-select list of ids.
             cluster_ids = [cluster_id] if isinstance(cluster_id, int) else [int(c) for c in cluster_id]
@@ -325,7 +328,8 @@ class DeviceRepository(BaseRepository[Device]):
             count=1,
             mosquito_reading=mosquito_reading,
         )
-        device.total_mosquito_count = (device.total_mosquito_count or 0) + 1
+        if not is_rejected(mosquito_reading.binary_decision, mosquito_reading.p_mosq):
+            device.total_mosquito_count = (device.total_mosquito_count or 0) + 1
         # Server receive time, not payload time — see create_sensor_reading.
         device.last_activity = datetime.utcnow()
         self.session.add(event)
@@ -660,6 +664,7 @@ class DeviceRepository(BaseRepository[Device]):
             .where(model.id == row.id,
                    model.excluded_at.is_(None) if excluding else model.excluded_at.isnot(None))
             .values(excluded_at=datetime.utcnow() if excluding else None,
+                    changed_at=datetime.utcnow(),
                     excluded_by_user_id=user_id if excluding else None,
                     exclusion_reason=reason)
             .execution_options(synchronize_session=False)
@@ -675,7 +680,7 @@ class DeviceRepository(BaseRepository[Device]):
             # Same unit as ingest/delete: one per detection (reading) row.
             detections = (
                 self.session.query(func.count(MosquitoIndividualReading.id))
-                .filter(MosquitoIndividualReading.batch_id == row.id)
+                .filter(MosquitoIndividualReading.batch_id == row.id, ~REJECTED_READING)
                 .scalar()
             )
             if detections:

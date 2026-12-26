@@ -24,6 +24,9 @@ export type GetDashboardFilters = {
 
 export type DashboardTotals = {
   total_mosquito_count: number;
+  previous_mosquito_count: number;
+  /** null when the previous window had no mosquitoes (no % against zero). */
+  mosquito_count_change_pct: number | null;
   active_devices: number;
   inactive_devices: number;
   total_devices: number;

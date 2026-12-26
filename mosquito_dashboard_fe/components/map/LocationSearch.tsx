@@ -115,8 +115,8 @@ export default function LocationSearch({
 
   return (
     <div ref={containerRef} className="relative w-full">
-      <div className="flex items-center bg-white rounded-full shadow-lg px-4 py-2.5 gap-3">
-        <MapPin size={18} className="text-gray-400 shrink-0" />
+      <div className="flex items-center h-9 px-3 gap-2 rounded-lg focus-within:bg-gray-50">
+        <MapPin size={16} className="text-gray-400 shrink-0" />
         <input aria-label="Search for a place"
           type="text"
           value={query}
@@ -139,7 +139,7 @@ export default function LocationSearch({
       </div>
 
       {isOpen && (
-        <div className="absolute left-0 right-0 mt-1 bg-white rounded-xl shadow-lg overflow-hidden max-h-60 overflow-y-auto z-[1100]">
+        <div className="absolute left-0 right-0 mt-2 bg-white rounded-xl shadow-lg overflow-hidden max-h-60 overflow-y-auto z-[1100]">
           {results.length > 0 ? (
             results.map((r, i) => {
               const [primary, ...rest] = r.label.split(", ");

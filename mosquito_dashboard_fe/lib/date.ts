@@ -36,3 +36,10 @@ export function timeAgo(iso: string): string {
   if (days < 7) return `${days}d ago`;
   return formatTimestamp(iso);
 }
+
+/** 95 → "1 h 35 min", 3000 → "2 d 2 h". */
+export function minutesText(minutes: number): string {
+  const d = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60), m = minutes % 60;
+  const parts = d ? [d && `${d} d`, h && `${h} h`] : [h && `${h} h`, `${m} min`];
+  return parts.filter(Boolean).join(" ");
+}

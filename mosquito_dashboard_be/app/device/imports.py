@@ -42,7 +42,7 @@ from app.core.database import get_db
 from app.core.security.permissions import is_super_admin, require_admin
 from app.device.models import (
     LIVE_MOSQUITO_EVENT, LIVE_SENSOR_READING, DataImport, Device, MosquitoEvent,
-    MosquitoIndividualReading, SensorDeviceReading,
+    MosquitoIndividualReading, SensorDeviceReading, SensorReadingCorrection, REJECTED_READING, is_rejected,
 )
 
 router = APIRouter()
@@ -65,12 +65,15 @@ MOSQUITO = "mosquito-events"
 # received_at / upload too: they describe how the row reached the server over
 # MQTT; an imported row was not received live, so its received_at stays NULL.
 IGNORED_COLUMNS = {"id", "device_name", "region", "community", "cluster_id",
-                   "excluded", "exclusion_reason", "received_at", "upload"}
+                   "excluded", "exclusion_reason", "received_at", "upload",
+                   # Model detail and the derived counting flag. binary_decision
+                   # itself is OPTIONAL below: it decides whether a row counts.
+                   "is_mosquito", "taxon_probs", "sex_probs", "inference_ms"}
 # Export columns that older exports lack: accepted when present, NULL when not.
 # In the duplicate check a blank file cell matches any stored value (so an older
 # file re-imported over rows that carry these values is still a duplicate); a
 # non-blank one must equal the stored value, else the row is a conflict.
-OPTIONAL_COLUMNS = {"battery_pct", "p_mosq"}
+OPTIONAL_COLUMNS = {"battery_pct", "p_mosq", "binary_decision"}
 # The column that identifies the device, in preference order. Current exports
 # carry device_id; files exported while the public API still published
 # device_uuid carry that instead and must keep importing. Exactly one is
@@ -213,6 +216,8 @@ def parse_mosquito_row(cells: dict) -> dict:
             "age_group": cells["age_group"],
             "sex": cells["sex"],
             "p_mosq": p_mosq,
+            "binary_decision": (parse_bool(cells["binary_decision"], "binary_decision")
+                                if cells.get("binary_decision", "").strip() else None),
         }
     return row
 
@@ -245,8 +250,25 @@ def _existing_keys(session: Session, kind: str, pairs: list[tuple[int, datetime]
                         tuple_(SensorDeviceReading.device_id, SensorDeviceReading.timestamp).in_(chunk))
                 .all()
             )
-            keys.update(_sensor_key(r.device_id, {c: getattr(r, c) for c in ("timestamp", *SENSOR_FLOATS, "trap_status", "battery_pct")})
-                        for r in rows)
+            cols = ("timestamp", *SENSOR_FLOATS, "trap_status", "battery_pct")
+            current = {r.id: {c: getattr(r, c) for c in cols} for r in rows}
+            keys.update(_sensor_key(r.device_id, current[r.id]) for r in rows)
+            # A corrected row no longer matches a file that still holds the values
+            # as received (an older export, the raw SD file), so it would come back
+            # as a second, uncorrected row. Key it by its received values too.
+            # ponytail: a corrected row can then absorb two identical file rows
+            # (one per version); both would be duplicates of it anyway.
+            first: dict = {}
+            for c in (session.query(SensorReadingCorrection)
+                      .filter(SensorReadingCorrection.reading_id.in_(current))
+                      .order_by(SensorReadingCorrection.id)):
+                first.setdefault((c.reading_id, c.field), c.original_value)
+            as_received: dict = {}
+            for (rid, field), value in first.items():
+                as_received.setdefault(rid, dict(current[rid]))[field] = value
+            for r in rows:
+                if r.id in as_received and as_received[r.id] != current[r.id]:
+                    keys[_sensor_key(r.device_id, as_received[r.id])] += 1
         else:
             rows = (
                 session.query(
@@ -438,7 +460,7 @@ def _write(session: Session, user: UserResponse, kind: str, filename: Optional[s
             ))
             # Same unit as ingest (+1 per detection) and as the single-event
             # delete, which subtracts the reading rows it removes.
-            if d:
+            if d and not is_rejected(d.get("binary_decision"), d.get("p_mosq")):
                 detections[device] += 1
     for device, n in detections.items():
         _add_to_count(session, device.id, n)
@@ -562,6 +584,69 @@ def list_imports(
     return batches.order_by(DataImport.created_at.desc(), DataImport.id.desc()).all()
 
 
+class ImportRowsResponse(BaseModel):
+    """The rows one batch added, for the View dialog on Past imports. Columns
+    are in display order; values are as stored (NULL stays null, never filled)."""
+    batch: DataImportResponse
+    columns: list[str]
+    rows: list[dict]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+SENSOR_VIEW_COLUMNS = ["timestamp", "device", *SENSOR_FLOATS, "trap_status", "battery_pct", "excluded"]
+MOSQUITO_VIEW_COLUMNS = ["timestamp", "device", "detection_timestamp", "genus", "species", "sex", "age_group",
+                         "p_mosq", "excluded"]
+
+
+@router.get("/{import_id}/rows", response_model=ImportRowsResponse)
+def list_import_rows(import_id: int, page: int = Query(default=1, ge=1),
+                     page_size: int = Query(default=50, ge=1, le=200),
+                     session: Session = Depends(get_db), user: UserResponse = Depends(require_admin)):
+    # Same scope as the list and delete: an admin sees only their cluster's batches.
+    batch = _scoped(session, user).filter(DataImport.id == import_id).first()
+    if batch is None:
+        raise HTTPException(404, "Import not found")
+
+    if batch.kind == SENSOR:
+        columns = SENSOR_VIEW_COLUMNS
+        q = (session.query(SensorDeviceReading, Device.name)
+             .join(Device, Device.id == SensorDeviceReading.device_id)
+             .filter(SensorDeviceReading.import_batch_id == batch.id)
+             .order_by(SensorDeviceReading.timestamp, SensorDeviceReading.id))
+
+        def to_row(r, device_name):
+            return {"timestamp": r.timestamp, "device": device_name,
+                    **{c: getattr(r, c) for c in SENSOR_FLOATS},
+                    "trap_status": "ON" if r.trap_status else "OFF",
+                    "battery_pct": r.battery_pct, "excluded": r.excluded_at is not None}
+    else:
+        columns = MOSQUITO_VIEW_COLUMNS
+        q = (session.query(MosquitoEvent, Device.name, MosquitoIndividualReading)
+             .join(Device, Device.id == MosquitoEvent.device_id)
+             .outerjoin(MosquitoIndividualReading, MosquitoIndividualReading.batch_id == MosquitoEvent.id)
+             .filter(MosquitoEvent.import_batch_id == batch.id)
+             .order_by(MosquitoEvent.timestamp, MosquitoEvent.id))
+
+        def to_row(e, device_name, d):
+            # An event imported without a detection has no reading: its columns stay null.
+            return {"timestamp": e.timestamp, "device": device_name,
+                    "detection_timestamp": d.detection_timestamp if d else None,
+                    "genus": d.genus if d else None, "species": d.species if d else None,
+                    "sex": d.sex if d else None, "age_group": d.age_group if d else None,
+                    "p_mosq": d.p_mosq if d else None, "excluded": e.excluded_at is not None}
+
+    total = q.count()
+    found = q.offset((page - 1) * page_size).limit(page_size).all()
+    return {
+        "batch": batch, "columns": columns, "rows": [to_row(*r) for r in found],
+        "total": total, "page": page, "page_size": page_size,
+        "total_pages": max(1, math.ceil(total / page_size)),
+    }
+
+
 @router.delete("/{import_id}", status_code=204)
 def delete_import(import_id: int, session: Session = Depends(get_db),
                   user: UserResponse = Depends(require_admin)):
@@ -579,7 +664,8 @@ def delete_import(import_id: int, session: Session = Depends(get_db),
     per_device = (
         session.query(MosquitoEvent.device_id, MosquitoIndividualReading.id)
         .join(MosquitoIndividualReading, MosquitoIndividualReading.batch_id == MosquitoEvent.id)
-        .filter(MosquitoEvent.import_batch_id == batch.id, MosquitoEvent.excluded_at.is_(None))
+        .filter(MosquitoEvent.import_batch_id == batch.id, MosquitoEvent.excluded_at.is_(None),
+                ~REJECTED_READING)
         .all()
     )
     detections = Counter(device_id for device_id, _ in per_device)

@@ -19,10 +19,16 @@ const ALERT_ROWS: { key: ToggleKey; label: string; description: string }[] = [
   { key: "surge_alerts", label: "Activity surge alerts", description: "Unusually high mosquito activity at a device." },
   { key: "environment_alerts", label: "Environment alerts", description: "Extreme temperature or humidity readings." },
   { key: "battery_alerts", label: "Battery alerts", description: "Low battery warnings from devices." },
-  { key: "offline_alerts", label: "Offline alerts", description: "Devices going offline or coming back online." },
+  { key: "offline_alerts", label: "Offline alerts", description: "Devices going offline or back online, and traps that stop or resume detecting." },
   { key: "admin_alerts", label: "Admin alerts", description: "Registrations, approvals and system events." },
-  { key: "researcher_alerts", label: "Researcher alerts", description: "Researcher request submissions and decisions." },
 ];
+
+const SECTIONS = [
+  { id: "types", label: "Alert types", hint: "Choose which kinds of alerts you get." },
+  { id: "channels", label: "Channels", hint: "Choose how alerts reach you." },
+  { id: "thresholds", label: "Personal thresholds",
+    hint: "Leave blank to use the system settings. Your value may only be stricter than the system one (fewer alerts, not more)." },
+] as const;
 
 const CHANNEL_ROWS: { key: ToggleKey; label: string; description: string }[] = [
   { key: "in_app_enabled", label: "In-app", description: "Show notifications inside the dashboard." },
@@ -96,6 +102,7 @@ export default function NotificationPreferencesCard() {
 
   // "Saved" hint that fades away after a successful save.
   const [showSaved, setShowSaved] = useState(false);
+  const [section, setSection] = useState<(typeof SECTIONS)[number]["id"]>("types");
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -166,11 +173,28 @@ export default function NotificationPreferencesCard() {
         </div>
       ) : (
         <>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-10">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mt-4 mb-1">
-              Alert types
-            </p>
+        <div role="tablist" aria-label="Notification settings" className="flex gap-6 border-b border-gray-100 mt-3">
+          {SECTIONS.map((t) => (
+            <button
+              key={t.id}
+              id={`notif-tab-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={section === t.id}
+              aria-controls={`notif-panel-${t.id}`}
+              onClick={() => setSection(t.id)}
+              className={`-mb-px border-b-2 pb-2.5 text-sm font-semibold transition-colors ${
+                section === t.id ? "border-primary text-primary" : "border-transparent text-gray-500 hover:text-gray-700"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-gray-500 mt-4">{SECTIONS.find((t) => t.id === section)?.hint}</p>
+
+        <div id="notif-panel-types" role="tabpanel" aria-labelledby="notif-tab-types" hidden={section !== "types"}
+          className="grid grid-cols-1 lg:grid-cols-2 gap-x-10">
             {ALERT_ROWS.map((row) => (
               <PreferenceRow
                 key={row.key}
@@ -181,12 +205,10 @@ export default function NotificationPreferencesCard() {
                 disabled={updatePreferences.isPending}
               />
             ))}
-          </div>
+        </div>
 
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mt-4 mb-1">
-              Channels
-            </p>
+        <div id="notif-panel-channels" role="tabpanel" aria-labelledby="notif-tab-channels" hidden={section !== "channels"}
+          className="max-w-xl">
             {CHANNEL_ROWS.map((row) => (
               <PreferenceRow
                 key={row.key}
@@ -201,13 +223,16 @@ export default function NotificationPreferencesCard() {
                 message={row.key === "push_enabled" ? pushMessage : null}
               />
             ))}
-          </div>
         </div>
-        <PersonalThresholds
-          preferences={preferences}
-          onSave={(patch) => save(patch)}
-          saving={updatePreferences.isPending}
-        />
+
+        {/* Kept mounted so a half-typed threshold survives a tab switch. */}
+        <div id="notif-panel-thresholds" role="tabpanel" aria-labelledby="notif-tab-thresholds" hidden={section !== "thresholds"}>
+          <PersonalThresholds
+            preferences={preferences}
+            onSave={(patch) => save(patch)}
+            saving={updatePreferences.isPending}
+          />
+        </div>
         </>
       )}
     </div>
@@ -271,14 +296,7 @@ function PersonalThresholds({
   };
 
   return (
-    <div className="mt-6 border-t border-gray-100 pt-4">
-      <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-1">
-        Personal alert thresholds
-      </p>
-      <p className="text-xs text-gray-500 mb-3">
-        Leave blank to use the system settings. Your value may only be stricter than the
-        system one (fewer alerts, not more).
-      </p>
+    <div className="mt-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {THRESHOLD_FIELDS.map((f) => (
           <label key={f.key} className="block">
@@ -289,7 +307,7 @@ function PersonalThresholds({
               placeholder="System"
               title={f.hint}
               onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-              className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full"
+              className="h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 focus:outline-none focus:border-primary"
             />
           </label>
         ))}

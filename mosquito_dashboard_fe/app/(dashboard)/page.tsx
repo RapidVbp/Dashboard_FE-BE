@@ -1,9 +1,9 @@
 "use client"
 
-import React, { useMemo, useState } from 'react'
-import Link from 'next/link'
-import { CalendarDays } from 'lucide-react'
-import Card from '@/components/cards/Card'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { SlidersHorizontal } from 'lucide-react'
+import StatStrip from '@/components/cards/StatStrip'
 import { UnregisteredBanner } from '@/components/devices/UnregisteredSightings'
 import MosquitoMonitoringChart from '@/components/Charts/MosquitoMonitoringChart'
 import MosquitoBreakdown from '@/components/tables/MosquitoBreakdownTable'
@@ -11,7 +11,6 @@ import MosquitoGenderDistribution from '@/components/Charts/MosquitoGenderDistri
 import SensorStatusChart from '@/components/Charts/SensorStatusChart'
 import MosquitoBarChart from '@/components/Charts/MosquitoRegionBarChart'
 import HourlyActivityChart from '@/components/Charts/HourlyActivityChart'
-import CorrelationChart from '@/components/Charts/CorrelationChart'
 import GenusHeatmap from '@/components/Charts/GenusHeatmap'
 import {
   useDashboardTotals,
@@ -21,7 +20,6 @@ import {
   useRegionBreakdown,
   useHourlyActivity,
   useSensorStatus,
-  useCorrelationChart,
   useGenusHeatmap
 } from '@/hooks/dashboard'
 import type { DashboardChartPoint, DashboardGroupBy } from '@/queries/dashboard/dashboardQueries'
@@ -38,6 +36,7 @@ type Cluster = { id: number; name: string }
 function Dashboard() {
   // The date-range page isn't part of the guest surface — hide its entry point.
   const { isGuest, canFilterByCluster } = useRole()
+  const router = useRouter()
   const [clusterIds, setClusterIds] = useState<string[]>([])
   // Empty selection = every cluster the caller is allowed to see ("All").
   const selectedClusterIds = useMemo(
@@ -54,8 +53,24 @@ function Dashboard() {
   const [hourlyGroupBy, setHourlyGroupBy] = useState<DashboardGroupBy>("month")
   const [sensorStatusGroupBy, setSensorStatusGroupBy] = useState<DashboardGroupBy>("month")
   const [breakdownGroupBy, setBreakdownGroupBy] = useState<DashboardGroupBy>("month")
-  const [correlationGroupBy, setCorrelationGroupBy] = useState<DashboardGroupBy>("month")
   const [genusHeatmapGroupBy, setGenusHeatmapGroupBy] = useState<DashboardGroupBy>("month")
+
+  const [showFilters, setShowFilters] = useState(false)
+  const filtersRef = useRef<HTMLDivElement>(null)
+  // Close the Filters dropdown on a click outside it or Escape.
+  useEffect(() => {
+    if (!showFilters) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (!filtersRef.current?.contains(e.target as Node)) setShowFilters(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowFilters(false) }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [showFilters])
 
   // The general filter re-scopes every chart and the summary cards at once;
   // each chart's own filter can still override it individually afterwards.
@@ -68,7 +83,6 @@ function Dashboard() {
     setHourlyGroupBy(value)
     setSensorStatusGroupBy(value)
     setBreakdownGroupBy(value)
-    setCorrelationGroupBy(value)
     setGenusHeatmapGroupBy(value)
   }
 
@@ -82,7 +96,6 @@ function Dashboard() {
   const { data: regionDataResponse, isLoading: isRegionLoading } = useRegionBreakdown(regionGroupBy, selectedClusterIds)
   const { data: hourlyActivityData, isLoading: isHourlyLoading } = useHourlyActivity(hourlyGroupBy, selectedClusterIds)
   const { data: sensorStatusResponse, isLoading: isSensorStatusLoading } = useSensorStatus(sensorStatusGroupBy, selectedClusterIds)
-  const { data: correlationData, isLoading: isCorrelationLoading } = useCorrelationChart(correlationGroupBy, selectedClusterIds)
   const { data: genusHeatmapData, isLoading: isGenusHeatmapLoading } = useGenusHeatmap(genusHeatmapGroupBy, selectedClusterIds)
 
   const totals = totalsData
@@ -234,6 +247,8 @@ function Dashboard() {
     }))
   }, [sensorStatusResponse?.data, sensorStatusGroupBy])
 
+  const activeFilterCount = (clusterIds.length > 0 ? 1 : 0) + (generalGroupBy !== "month" ? 1 : 0)
+
   const cards = buildStatCards(totals, isTotalsLoading)
 
   return (
@@ -241,11 +256,9 @@ function Dashboard() {
 
         <UnregisteredBanner />
 
-        <div className="flex flex-wrap items-center justify-between gap-3 px-2 mb-2">
-          <h1 id="page-title" className="text-xl font-semibold font-mulish text-primary">
-            Dashboard
-          </h1>
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <h1 id="page-title" className="sr-only">Dashboard</h1>
+          <div className="flex flex-wrap items-center gap-2">
             <DashboardExportButton
               sections={{
                 totals: totalsData,
@@ -254,95 +267,111 @@ function Dashboard() {
                 breakdown: breakdownDataResponse,
                 region_chart: regionDataResponse,
                 sensor_status_chart: sensorStatusResponse,
-                correlation_chart: correlationData,
                 genus_heatmap: genusHeatmapData,
                 hourly_activity: hourlyActivityData,
               }}
               disabled={
                 isTotalsLoading || isChartLoading || isGenderLoading ||
                 isBreakdownLoading || isRegionLoading || isSensorStatusLoading ||
-                isCorrelationLoading || isGenusHeatmapLoading || isHourlyLoading
+                isGenusHeatmapLoading || isHourlyLoading
               }
+              scope={`Clusters: ${
+                clusterIds.length === 0
+                  ? "All clusters"
+                  : clusters.filter((c) => clusterIds.includes(String(c.id))).map((c) => c.name || `Cluster #${c.id}`).join(", ")
+              }`}
             />
-            {!isGuest && (
-              <Link
-                href="/date-range"
-                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-white bg-primary hover:bg-primary/90 shadow-sm transition-colors"
+            <div ref={filtersRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowFilters((v) => !v)}
+                aria-expanded={showFilters}
+                aria-controls="dashboard-filters"
+                className={`control font-medium transition-colors
+                  ${showFilters || activeFilterCount > 0
+                    ? 'bg-primary! text-white! border-primary!'
+                    : 'hover:bg-gray-50'}`}
               >
-                <CalendarDays size={16} />
-                Date Range Filter
-              </Link>
-            )}
-            {canFilterByCluster && (
-              <div className="flex items-center gap-2">
-                <label className="text-sm font-semibold text-text-dark whitespace-nowrap">
-                  Clusters:
-                </label>
-                <MultiSelectDropdown
-                  label="All clusters"
-                  options={clusters.map((c) => ({ value: String(c.id), label: c.name || `Cluster #${c.id}` }))}
-                  selected={clusterIds}
-                  onChange={setClusterIds}
-                  emptyText="No clusters"
-                />
-              </div>
-            )}
-            <div className="flex items-center gap-2">
-              <label htmlFor="general-filter" className="text-sm font-semibold text-text-dark whitespace-nowrap">
-                General Filter:
-              </label>
-              <select
-                id="general-filter"
-                value={generalGroupBy}
-                onChange={(e) => applyGeneralFilter(e.target.value as DashboardGroupBy)}
-                className="border border-gray rounded-lg px-3 py-2 text-sm text-text-dark focus:ring-0 focus:outline-none bg-white focus:border-primary"
-              >
-                <option value="year">Last Year</option>
-                <option value="month">Last Month</option>
-                <option value="day">Today</option>
-              </select>
+                <SlidersHorizontal size={14} />
+                Filters
+                {activeFilterCount > 0 && (
+                  <span className="bg-white text-primary text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {showFilters && (
+                <div id="dashboard-filters" className="absolute right-0 top-full mt-2 w-[300px] max-w-[calc(100vw-2rem)] bg-white border border-gray-200 rounded-xl shadow-lg p-4 z-20 flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Filters</p>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => { setClusterIds([]); applyGeneralFilter("month") }}
+                        className="py-1 text-xs font-medium text-primary hover:underline"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="general-filter" className="text-[11px] text-gray-500 px-1">Period</label>
+                    <select
+                      id="general-filter"
+                      value={generalGroupBy}
+                      onChange={(e) => e.target.value === "custom" ? router.push("/date-range") : applyGeneralFilter(e.target.value as DashboardGroupBy)}
+                      className="w-full border border-gray rounded-lg px-3 py-2.5 text-sm text-text-dark focus:ring-0 focus:outline-none bg-white focus:border-primary"
+                    >
+                      <option value="year">Last Year</option>
+                      <option value="month">Last Month</option>
+                      <option value="day">Today</option>
+                      {!isGuest && <option value="custom">Custom range…</option>}
+                    </select>
+                  </div>
+                  {canFilterByCluster && (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px] text-gray-500 px-1">Clusters</span>
+                      <MultiSelectDropdown
+                        label="All clusters"
+                        options={clusters.map((c) => ({ value: String(c.id), label: c.name || `Cluster #${c.id}` }))}
+                        selected={clusterIds}
+                        onChange={setClusterIds}
+                        emptyText="No clusters"
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        <div className='flex flex-col lg:flex-row gap-4 lg:items-stretch'>
-        <div className="w-full lg:w-[65%] flex">
+        <StatStrip
+          cards={cards}
+          action={
+            <select aria-label="Summary period"
+              value={totalsGroupBy}
+              onChange={(e) => e.target.value === "custom" ? router.push("/date-range") : setTotalsGroupBy(e.target.value as DashboardGroupBy)}
+              className="control shrink-0 focus:outline-none focus:border-primary"
+            >
+              <option value="year">Last Year</option>
+              <option value="month">Last Month</option>
+              <option value="day">Today</option>
+              {!isGuest && <option value="custom">Custom range…</option>}
+            </select>
+          }
+        />
+
         <MosquitoMonitoringChart
           data={monitoringData}
           groupBy={chartGroupBy}
           onGroupByChange={(value) => { setChartGroupBy(value); }}
           isLoading={isChartLoading}
         />
-	      </div>
-	      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2 gap-4 w-full lg:w-[35%]">
-	          <div className="col-span-full flex items-center justify-between gap-2">
-	            <span className="text-base font-bold text-gray-700">Summary Cards</span>
-	            <select aria-label="Summary period"
-	              value={totalsGroupBy}
-	              onChange={(e) => setTotalsGroupBy(e.target.value as DashboardGroupBy)}
-	              className="border border-gray rounded-lg px-3 py-2 text-sm text-text-dark focus:ring-0 focus:outline-none bg-white focus:border-primary"
-	            >
-	              <option value="year">Last Year</option>
-	              <option value="month">Last Month</option>
-	              <option value="day">Today</option>
-	            </select>
-	          </div>
-	          {cards.map((card) => (
-	            <Card
-	              key={card.title}
-	              title={card.title}
-	              value={card.value}
-              valueSuffix={card.valueSuffix}
-              valueClassName={card.valueClassName}
-              description={card.description}
-              icon={card.icon}
-              bgColor={card.bgColor}
-            />
-          ))}
-      </div>
-        </div>
 
-        <div className='flex flex-col lg:flex-row gap-4 mt-2'>
+        <div className='flex flex-col lg:flex-row gap-4'>
 
             <div className='w-full lg:w-[65%]'>
                 <MosquitoBreakdown
@@ -363,9 +392,9 @@ function Dashboard() {
 	            </div>
 </div>
     
-<div className='flex flex-col lg:flex-row gap-4 mt-2 '>
+<div className='flex flex-col lg:flex-row gap-4'>
 
-	    <div className='w-full lg:w-[50%]'>
+	    <div className='w-full lg:w-[40%]'>
 	        <SensorStatusChart
 	          data={sensorStatusData.length > 0 ? sensorStatusData : undefined}
 	          groupBy={sensorStatusGroupBy}
@@ -374,7 +403,7 @@ function Dashboard() {
 	        />
 
 	    </div>
-	    <div className='w-full lg:w-[50%]'>
+	    <div className='w-full lg:w-[60%]'>
 	        <HourlyActivityChart
 	          activity={hourlyActivityData}
 	          groupBy={hourlyGroupBy}
@@ -386,7 +415,7 @@ function Dashboard() {
     </div>
 
     {/* Region gets the full width its community drill-down bars need. */}
-    <div className='mt-2'>
+    <div>
         <MosquitoBarChart
           data={(() => {
             const list = regionData?.data ?? []
@@ -408,18 +437,7 @@ function Dashboard() {
         />
     </div>
 
-    <div className='mt-2'>
-        <CorrelationChart
-          data={correlationData?.data}
-          temperatureCorrelation={correlationData?.temperature_correlation}
-          humidityCorrelation={correlationData?.humidity_correlation}
-          groupBy={correlationGroupBy}
-          onGroupByChange={(value) => setCorrelationGroupBy(value)}
-          isLoading={isCorrelationLoading}
-        />
-    </div>
-
-    <div className='mt-2'>
+    <div>
         <GenusHeatmap
           genera={genusHeatmapData?.genera}
           buckets={genusHeatmapData?.buckets}

@@ -1,6 +1,7 @@
 "use client";
 
-import { PencilLine, Trash2, Users, Monitor } from "lucide-react";
+import { Eye, PencilLine, Trash2, Users, Monitor } from "lucide-react";
+import { RowMenu } from "./RowTools";
 import React from "react";
 import Skeleton from "react-loading-skeleton";
 import "react-loading-skeleton/dist/skeleton.css";
@@ -34,6 +35,13 @@ function formatDate(iso: string): string {
 interface DeviceClusterTableProps {
   data?: DeviceCluster[];
   isLoading?: boolean;
+  /** Opens the edit modal for a cluster. */
+  onEdit?: (id: number) => void;
+  /** Opens the delete confirmation for a cluster. */
+  onDelete?: (cluster: DeviceCluster) => void;
+  /** Filters shown under the titled header (same card layout as Devices/Users). */
+  toolbar?: React.ReactNode;
+  headerAction?: React.ReactNode;
 }
 
 const SKELETON_ROWS = 6;
@@ -52,29 +60,38 @@ const CSV_COLUMNS: CsvColumn<DeviceCluster>[] = [
 export default function DeviceClusterTable({
   data = [],
   isLoading = false,
+  onEdit,
+  onDelete,
+  toolbar,
+  headerAction,
 }: DeviceClusterTableProps) {
   return (
-    <div className="bg-white">
-      <div className="flex justify-end">
-        <DownloadCsvButton
-          filename="device-clusters"
-          title="Device Clusters"
-          columns={CSV_COLUMNS}
-          rows={data}
-          disabled={isLoading}
-        />
+    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-100">
+        <h2 className="text-base font-raleway font-semibold text-gray-800">Device Clusters</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <DownloadCsvButton
+            filename="device-clusters"
+            title="Device Clusters"
+            columns={CSV_COLUMNS}
+            rows={data}
+            disabled={isLoading}
+          />
+          {headerAction}
+        </div>
       </div>
-      <div className="overflow-x-auto rounded-2xl mt-4 border border-secondary/15">
-        <table className="w-full min-w-[700px] text-left border-collapse">
-          <thead className="bg-[#DAE3F8]/30 font-raleway">
-            <tr className="text-gray-700 text-sm">
-              <th className="px-6 py-5 font-bold">Cluster Name</th>
-              <th className="px-6 py-5 font-bold">Description</th>
-              <th className="px-6 py-5 font-bold text-center">Visibility</th>
-              <th className="px-6 py-5 font-bold text-center">Devices</th>
-              <th className="px-6 py-5 font-bold text-center">Admins</th>
-              <th className="px-6 py-5 font-bold text-right">Created At</th>
-              <th className="px-6 py-5 font-bold text-center">Actions</th>
+      {toolbar && <div className="pt-4">{toolbar}</div>}
+      <div className="overflow-x-auto rounded-xl mt-4 border border-gray-100">
+        <table className="w-full text-left border-collapse whitespace-nowrap">
+          <thead className="bg-gray-50 font-raleway">
+            <tr className="text-[13px] text-gray-700 uppercase tracking-wide">
+              <th className="px-4 py-3 font-bold">Cluster Name</th>
+              <th className="px-4 py-3 font-bold">Description</th>
+              <th className="px-4 py-3 font-bold text-center">Visibility</th>
+              <th className="px-4 py-3 font-bold text-center">Devices</th>
+              <th className="px-4 py-3 font-bold text-center">Admins</th>
+              <th className="px-4 py-3 font-bold text-right">Created</th>
+              <th className="px-4 py-3 font-bold text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="bg-white">
@@ -82,29 +99,29 @@ export default function DeviceClusterTable({
               ? Array.from({ length: SKELETON_ROWS }).map((_, i) => (
                   <tr
                     key={i}
-                    className="border-t border-secondary/15 text-sm even:bg-[#F2F5FA]/30"
+                    className="border-t border-gray-100 text-sm text-gray-700 hover:bg-gray-50/60"
                   >
-                    <td className="px-5 py-5">
+                    <td className="px-4 py-3">
                       <Skeleton width={120} height={14} />
                     </td>
-                    <td className="px-5 py-5">
+                    <td className="px-4 py-3">
                       <Skeleton width={150} height={14} />
                     </td>
-                    <td className="px-5 py-5 text-center">
+                    <td className="px-4 py-3 text-center">
                       <Skeleton width={60} height={14} />
                     </td>
-                    <td className="px-5 py-5 text-center">
+                    <td className="px-4 py-3 text-center">
                       <Skeleton width={40} height={14} />
                     </td>
-                    <td className="px-5 py-5 text-center">
+                    <td className="px-4 py-3 text-center">
                       <Skeleton width={40} height={14} />
                     </td>
-                    <td className="px-5 py-5">
+                    <td className="px-4 py-3">
                       <div className="flex justify-end">
                         <Skeleton width={90} height={14} />
                       </div>
                     </td>
-                    <td className="px-5 py-5">
+                    <td className="px-4 py-3">
                         <Skeleton width={50} height={14} />
                     </td>
                   </tr>
@@ -112,47 +129,47 @@ export default function DeviceClusterTable({
               : data.map((row, index) => (
                   <tr
                     key={row.id ?? index}
-                    className="border-t border-secondary/15 text-sm even:bg-[#F2F5FA]/30"
+                    className="border-t border-gray-100 text-sm text-gray-700 hover:bg-gray-50/60"
                   >
-                    <td className="px-5 py-5 font-raleway font-medium">
+                    <td className="px-4 py-3 font-raleway font-medium">
                       <Link 
                         href={`/device-clusters/${row.id}`} 
-                        className="text-primary hover:underline"
+                        className="font-semibold text-primary hover:underline"
                       >
                         {row.name}
                       </Link>
                     </td>
-                    <td className="px-5 py-5 font-raleway text-gray-600 truncate max-w-[200px]">
+                    <td className="px-4 py-3 font-raleway text-gray-600 truncate max-w-[280px]" title={row.description || undefined}>
                       {row.description || "No description"}
                     </td>
-                    <td className="px-5 py-5 font-raleway text-center">
-                      <span className={`px-2 py-1 rounded-full text-[10px] font-bold uppercase ${row.public ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'}`}>
+                    <td className="px-4 py-3 font-raleway text-center">
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${row.public ? 'bg-green-50 text-green-700' : 'bg-orange-50 text-orange-700'}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${row.public ? 'bg-green-500' : 'bg-orange-500'}`} />
                         {row.public ? "Public" : "Private"}
                       </span>
                     </td>
-                    <td className="px-5 py-5 font-raleway text-center">
+                    <td className="px-4 py-3 font-raleway text-center">
                       <div className="flex items-center justify-center gap-1.5">
                         <Monitor size={14} className="text-gray-400" />
                         <span>{row.devices?.length || 0}</span>
                       </div>
                     </td>
-                    <td className="px-5 py-5 font-raleway text-center">
+                    <td className="px-4 py-3 font-raleway text-center">
                         <div className="flex items-center justify-center gap-1.5">
                             <Users size={14} className="text-gray-400" />
                             <span>{row.admins?.length || 0}</span>
                         </div>
                     </td>
-                    <td className="px-5 py-5 font-raleway text-right">
+                    <td className="px-4 py-3 font-raleway text-right text-gray-500">
                       {formatDate(row.created_at)}
                     </td>
-                    <td className="px-5 py-5 font-mulish font-semibold text-black">
-                      <div className="flex gap-2 justify-center items-center">
-                        <Link href={`/device-clusters/${row.id}/edit`} title="Edit Cluster" aria-label="Edit cluster" className="p-2 rounded-md hover:bg-primary/10 transition-colors">
-                          <PencilLine size={16} className="text-primary hover:scale-110 transition-transform" />
-                        </Link>
-                        <button title="Delete Cluster" aria-label="Delete cluster" className="p-2 rounded-md hover:bg-red-500/10 transition-colors">
-                          <Trash2 size={16} className="text-red-500 hover:scale-110 transition-transform" />
-                        </button>
+                    <td className="px-4 py-2">
+                      <div className="flex justify-end">
+                        <RowMenu label={`Actions for ${row.name}`} items={[
+                          { label: "View", href: `/device-clusters/${row.id}`, icon: <Eye size={15} className="text-gray-500" /> },
+                          ...(onEdit ? [{ label: "Edit", onClick: () => onEdit(Number(row.id)), icon: <PencilLine size={15} className="text-primary" /> }] : []),
+                          ...(onDelete ? [{ label: "Delete", danger: true, onClick: () => onDelete(row), icon: <Trash2 size={15} /> }] : []),
+                        ]} />
                       </div>
                     </td>
                   </tr>
@@ -162,7 +179,7 @@ export default function DeviceClusterTable({
               <tr>
                 <td
                   colSpan={7}
-                  className="px-6 py-10 text-center text-sm text-gray-400"
+                  className="px-6 py-10 text-center text-sm text-gray-400 whitespace-normal"
                 >
                   No device clusters found.
                 </td>

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPBearer
 from fastapi import status
 from sqlalchemy.orm import Session
@@ -6,9 +6,12 @@ from typing import List, Optional, Literal
 from datetime import datetime
 
 from app.core.database import get_db
-from utils.protected_route import get_current_user_or_guest
+from utils.protected_route import get_current_user, get_current_user_or_guest
 from app.service.dashboard_service import DashboardService
 from app.dashboard.schema import DashboardResponse
+from app.dashboard.excel import DashboardExportRequest, build_dashboard_workbook
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 from app.authentication.schema import UserResponse
 from app.core.security.permissions import visible_cluster_ids
 
@@ -152,3 +155,23 @@ def get_dashboard(
         )
     except Exception as e:
         raise e
+
+
+@router.post(
+    "/export.xlsx",
+    summary="Download the dashboard as an Excel workbook",
+    description="Renders the dashboard sections the client is showing into an .xlsx file: "
+    "a Summary sheet, then one sheet per card with its data as an Excel table and a native chart. "
+    "Signed-in users only (guests cannot export).",
+    response_class=Response,
+    responses={200: {"content": {XLSX_MIME: {}}}},
+)
+def export_dashboard_xlsx(
+    body: DashboardExportRequest,
+    current_user: UserResponse = Depends(get_current_user),
+):
+    return Response(
+        content=build_dashboard_workbook(body),
+        media_type=XLSX_MIME,
+        headers={"Content-Disposition": f'attachment; filename="dashboard-{datetime.utcnow():%Y%m%d-%H%M}.xlsx"'},
+    )

@@ -15,6 +15,7 @@ export const useTrapCollections = () =>
 export const useCreateTrapCounts = () => {
   const queryClient = useQueryClient()
   return useMutation({
+      meta: { toast: { title: "Counts saved", message: "The collection is now compared with the AI count." } },
     mutationFn: (data: CreateTrapCountsPayload) => createTrapCounts(data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   })
@@ -23,7 +24,8 @@ export const useCreateTrapCounts = () => {
 export const useUpdateTrapCount = () => {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, count }: { id: number; count: number }) => updateTrapCount(id, { count }),
+      meta: { toast: { title: "Count updated", message: "The comparison has been recalculated." } },
+    mutationFn: ({ id, ...data }: { id: number; count: number; notes?: string | null }) => updateTrapCount(id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   })
 }
@@ -31,6 +33,7 @@ export const useUpdateTrapCount = () => {
 export const useDeleteTrapCount = () => {
   const queryClient = useQueryClient()
   return useMutation({
+      meta: { toast: { title: "Count deleted" } },
     mutationFn: (id: number) => deleteTrapCount(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   })

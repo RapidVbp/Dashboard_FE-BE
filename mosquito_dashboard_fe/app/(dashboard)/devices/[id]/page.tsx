@@ -1,14 +1,8 @@
 "use client";
 
-import {
-  ChevronLeft,
-  Activity,
-  Info,
-  MapPinned,
-  Cpu,
-  Map,
-  ArrowRight,
-} from "lucide-react";
+import BackButton from "@/components/ui/BackButton";
+import { Activity, ArrowRight, Bug, CalendarDays, Cpu, Info, Map, MapPinned } from "lucide-react";
+import { formatTimestamp } from "@/lib/date";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useMemo, use } from "react";
@@ -65,138 +59,93 @@ export default function DeviceDetailPage({ params }: { params: Promise<{ id: str
     );
   }
 
+  const pill = (ok: boolean, okText: string, badText: string) => (
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+      ok ? "bg-green-100 text-green-700" : "bg-red-50 text-red-700"}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${ok ? "bg-green-500" : "bg-red-500"}`} />
+      {ok ? okText : badText}
+    </span>
+  );
+  const hasCoords = device.latitude != null && device.longitude != null;
+
   return (
-    <div className="w-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8">
+    <div className="w-full bg-white rounded-2xl shadow-sm border border-gray-100 font-raleway overflow-hidden">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-8">
-        <div className="flex flex-row items-center gap-3">
-          <Link
-            href="/devices"
-            className="border border-gray-300 rounded-lg p-2.5 lg:p-1.5 hover:bg-gray-50 transition-colors"
-          >
-            <ChevronLeft strokeWidth={1.5} size={18} className="text-gray-600" />
-          </Link>
-          <div>
-            <h1 className="text-xl font-semibold text-gray-900 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-              <span id="page-title">{device.name}</span>
-              <span className="text-sm font-normal text-gray-500 flex items-center gap-1 break-all">
-                <Cpu size={14} /> ID: {device.device_uuid}
-              </span>
-            </h1>
-            <p className="text-xs text-gray-400 mt-1">
-              Last Activity: {device.last_activity ? new Date(device.last_activity).toLocaleString() : "N/A"}
-              {/* Telemetry heartbeat drives the Online badge; it diverging from
-                  Last Activity means the device is alive but its sensor loop is down. */}
-              <span className="ml-3">
-                Last Telemetry: {device.last_sensor_data_at ? new Date(device.last_sensor_data_at).toLocaleString() : "Never"}
-              </span>
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 p-4 sm:p-6 pb-0 sm:pb-0">
+        <div className="flex items-start gap-3 min-w-0">
+          <BackButton href="/devices" label="Back to devices" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 id="page-title" className="text-xl font-semibold text-gray-900">{device.name}</h1>
+              {pill(device.is_active, "Online", "Offline")}
+              {device.latest_reading
+                ? <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">Trap {pill(!!device.latest_reading.trap_status, "On", "Off")}</span>
+                : null}
+              <DetectorWarning device={device} compact />
+            </div>
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500 font-mono break-all">
+              <Cpu size={13} className="shrink-0" /> {device.device_uuid ?? "—"}
             </p>
           </div>
         </div>
-
-        <div className="flex flex-row flex-wrap gap-4 items-center">
-          <div className="flex flex-row gap-2 items-center text-sm">
-            <span className="font-medium text-gray-600">Device:</span>
-            {device.is_active ? (
-               <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-bold uppercase">Online</span>
-            ) : (
-               <span className="px-2 py-1 bg-gray-100 text-gray-500 rounded-full text-xs font-bold uppercase">Offline</span>
-            )}
-          </div>
-          <div className="flex flex-row gap-2 items-center text-sm">
-            <span className="font-medium text-gray-600">Trap:</span>
-            {device.latest_reading?.trap_status ? (
-               <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-bold uppercase">On</span>
-            ) : (
-               <span className="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-bold uppercase">Off</span>
-            )}
-          </div>
-          <DetectorWarning device={device} />
-
-          <Link
-            href={`/map/sensor/${id}`}
-            className="flex flex-row items-center gap-2 bg-linear-to-r from-secondary to-primary text-white px-4 py-2 rounded-lg text-sm font-semibold hover:opacity-90 transition-all shadow-sm"
-          >
-            Move to Dashboard
-            <ArrowRight size={16} />
-          </Link>
-        </div>
+        <Link href={`/map/sensor/${id}`}
+          className="shrink-0 inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-primary text-white text-sm font-semibold hover:bg-primary/90 transition-colors self-start lg:self-auto">
+          Open sensor dashboard <ArrowRight size={16} />
+        </Link>
       </div>
 
-      {/* Info Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-gray-500 text-sm font-medium">
-            <Info size={16} />
-            <span>Description</span>
-          </div>
-          <p className="text-sm text-gray-800 line-clamp-3">
-            {device.description || "No description provided."}
-          </p>
-        </div>
-
-        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-gray-500 text-sm font-medium">
-            <MapPinned size={16} />
-            <span>Region</span>
-          </div>
-          <p className="text-lg font-bold text-gray-800">
-            {device.region || "N/A"}
-          </p>
-          <div className="text-[10px] text-gray-400 uppercase font-bold tracking-tight mt-auto">
-            {device.latitude}, {device.longitude}
+      {/* Map + details */}
+      <div className="grid grid-cols-1 lg:grid-cols-3">
+        <div className="lg:col-span-2 p-4 sm:p-6 border-b lg:border-b-0 lg:border-r border-gray-100">
+          <div className="h-[320px] lg:h-full lg:min-h-[420px] rounded-xl overflow-hidden border border-gray-100">
+            <MapWithNoSSR position={mapCenter} zoom={13} devices={[device]} selectedDevice={device} onMarkerClick={() => {}} embedded />
           </div>
         </div>
 
-        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-gray-500 text-sm font-medium">
-            <Activity size={16} />
-            <span>Total Mosquitoes</span>
+        <section className="p-4 sm:p-6">
+          <h2 className="text-base font-semibold text-gray-800 pb-4 border-b border-gray-100">Details</h2>
+          <div className="flex items-center justify-between gap-4 py-4 border-b border-gray-100">
+            <p className="flex items-center gap-2 text-sm text-gray-500"><Bug size={15} className="text-gray-400" />Total mosquitoes</p>
+            <p className="text-3xl font-bold text-gray-900">{device.total_mosquito_count.toLocaleString()}</p>
           </div>
-          <p className="text-2xl font-bold text-primary">
-            {device.total_mosquito_count?.toLocaleString() || 0}
-          </p>
-        </div>
-
-        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-gray-500 text-sm font-medium">
-            <Map size={16} />
-            <span>Maps</span>
+          <dl className="divide-y divide-gray-100 text-sm">
+            {([
+              [MapPinned, "Region", device.region],
+              [MapPinned, "Community", device.community],
+              [Map, "Coordinates", hasCoords ? (
+                <span className="flex flex-col items-end">
+                  <span className="tabular-nums">{device.latitude!.toFixed(5)}, {device.longitude!.toFixed(5)}</span>
+                  {device.gmap_link && (
+                    <a href={device.gmap_link} target="_blank" rel="noreferrer" className="text-xs font-medium text-primary hover:underline">Open in Google Maps</a>
+                  )}
+                </span>
+              ) : "Awaiting GPS"],
+              [CalendarDays, "Installed", formatTimestamp(device.created_at)],
+              [Activity, "Last activity", formatTimestamp(device.last_activity)],
+              [Activity, "Last sensor reading", device.last_sensor_data_at ? formatTimestamp(device.last_sensor_data_at) : "Never"],
+            ] as const).map(([Icon, label, value]) => (
+              <div key={label} className="flex items-start justify-between gap-4 py-3">
+                <dt className="flex items-center gap-2 text-gray-500 shrink-0"><Icon size={15} className="text-gray-400" />{label}</dt>
+                <dd className="text-right text-gray-800 font-medium">{value || <span className="text-gray-400 font-normal">—</span>}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="pt-4 border-t border-gray-100">
+            <p className="flex items-center gap-2 text-sm text-gray-500 mb-1.5"><Info size={15} className="text-gray-400" />Description</p>
+            <p className="text-sm text-gray-700 leading-relaxed">
+              {device.description || <span className="text-gray-400">No description provided.</span>}
+            </p>
           </div>
-          {device.gmap_link ? (
-            <a
-              href={device.gmap_link}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-1 text-sm font-semibold text-secondary hover:underline"
-            >
-              Open in Google Maps
-            </a>
-          ) : (
-            <p className="text-sm text-gray-400">No link available</p>
-          )}
-        </div>
-      </div>
-
-      {/* Map Section */}
-      <div className="relative w-full mb-8 rounded-xl overflow-hidden border border-gray-200 bg-white shadow-sm">
-        <div className="h-[320px] w-full">
-          <MapWithNoSSR 
-            position={mapCenter} 
-            zoom={13} 
-            devices={[device]} 
-            selectedDevice={device} 
-            onMarkerClick={() => {}}
-            embedded
-          />
-        </div>
+        </section>
       </div>
 
       {/* Environmental Readings Card - Simplified */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">
-        <h2 className="text-lg font-semibold text-gray-900 mb-6 flex items-center gap-2">
-            <Activity size={18} className="text-primary"/>
-            Current Readings
+      <section className="p-4 sm:p-6">
+        <h2 className="text-base font-semibold text-gray-800 pb-4 mb-5 border-b border-gray-100">
+          Current Readings
+          {device.latest_reading && (
+            <span className="ml-2 text-xs font-normal text-gray-400">as of {formatTimestamp(device.latest_reading.timestamp)}</span>
+          )}
         </h2>
         
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -235,7 +184,7 @@ export default function DeviceDetailPage({ params }: { params: Promise<{ id: str
             lines={[{ label: "Reading", value: fmtReading(batteryVoltage(device.latest_reading), " V") }]}
           />
         </div>
-      </div>
+      </section>
     </div>
   );
 }

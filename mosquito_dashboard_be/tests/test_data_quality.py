@@ -152,7 +152,7 @@ class TestMetrics:
         assert null["internal_temperature"] == 60.0
         assert null["external_humidity"] == 0.0
         assert null["battery_pct"] == 0.0
-        assert null["external_light"] == 100.0
+        assert "external_light" not in null   # not sent by the trap: never "missing"
         assert null["esp1_link_alive"] == 100.0
 
     def test_out_of_range_counts(self, report, world):
@@ -163,9 +163,11 @@ class TestMetrics:
 
     def test_silences(self, report, world):
         d1 = report[1][world["d1"].id]
-        # 20 and 30 min gaps, plus the ongoing ~120 min since the last reading.
-        assert d1["longest_silence_min"] == pytest.approx(120.0, abs=0.5)
-        assert d1["silences_over_threshold"] == 3
+        # 20 and 30 min gaps, the ongoing ~120 min since the last reading, and
+        # the silence from the reading 10 days ago into the window: counted
+        # from the window start (7 days back) to the first reading 3 h ago.
+        assert d1["longest_silence_min"] == pytest.approx(7 * 24 * 60 - 180, abs=1)
+        assert d1["silences_over_threshold"] == 4
 
     def test_detections(self, report, world):
         d1 = report[1][world["d1"].id]
@@ -416,3 +418,103 @@ class TestInvalidValuesReceived:
         _as(app, world["super"])
         d1 = _by_id(client.get("/monitoring/data-quality").json())[world["d1"].id]
         assert (d1["battery_pct_out_of_range"], d1["detections_p_mosq_out_of_range"]) == (2, 1)
+
+
+class TestCustomRange:
+    """start_date/end_date: whole UTC days, end day included, clipped at now."""
+
+    def _get(self, app, client, world, qs):
+        _as(app, world["super"])
+        return client.get(f"/monitoring/data-quality?{qs}")
+
+    def test_covers_whole_days_and_stops_at_now(self, app, client, world):
+        today = datetime.utcnow().date()
+        res = self._get(app, client, world, f"start_date={today - timedelta(days=1)}&end_date={today}")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["window_start"].startswith(f"{today - timedelta(days=1)}T00:00:00")
+        assert datetime.fromisoformat(body["window_end"]) <= datetime.utcnow()
+        # The 5 live readings from 3 h ago are in; the one 10 days back is not.
+        assert _by_id(body)[world["d1"].id]["total_readings"] == 5
+
+    def test_old_range_leaves_out_recent_rows(self, app, client, world):
+        old = datetime.utcnow().date() - timedelta(days=10)
+        body = self._get(app, client, world, f"start_date={old}&end_date={old}").json()
+        assert body["window_end"].startswith(f"{old + timedelta(days=1)}T00:00:00")
+        assert _by_id(body)[world["d1"].id]["total_readings"] == 1
+
+    @pytest.mark.parametrize("qs", [
+        "start_date=2026-01-01",                          # end missing
+        "start_date=2026-02-01&end_date=2026-01-01",      # reversed
+        "start_date=2026-01-01&end_date=2026-04-01",      # 91 days
+        "start_date=2999-01-01&end_date=2999-01-02",      # future
+    ])
+    def test_rejects_bad_ranges(self, app, client, world, qs):
+        assert self._get(app, client, world, qs).status_code == 422
+
+
+class TestSilenceIntoWindow:
+    """A silence that began before the period still counts, clipped to it."""
+
+    def _report(self, app, client, user):
+        _as(app, user)
+        return _by_id(client.get("/monitoring/data-quality?days=1").json())
+
+    def test_dead_at_start_then_back(self, app, client, db_session, make_cluster, make_device, make_user):
+        device = make_device(make_cluster())
+        now = datetime.utcnow()
+        _reading(db_session, device, now - timedelta(days=3))     # before the 1-day window
+        _reading(db_session, device, now - timedelta(hours=2))    # back 22 h into it
+        _reading(db_session, device, now - timedelta(minutes=1))
+        db_session.commit()
+        d = self._report(app, client, make_user(role=UserRole.SUPER_ADMIN))[device.id]
+        assert d["longest_silence_min"] == pytest.approx(22 * 60, abs=1)
+        assert d["silences_over_threshold"] == 2   # the start gap + the 2 h gap
+
+    def test_silent_for_the_whole_window(self, app, client, db_session, make_cluster, make_device, make_user):
+        device = make_device(make_cluster())
+        _reading(db_session, device, datetime.utcnow() - timedelta(days=3))
+        db_session.commit()
+        d = self._report(app, client, make_user(role=UserRole.SUPER_ADMIN))[device.id]
+        assert d["total_readings"] == 0
+        assert d["longest_silence_min"] == pytest.approx(24 * 60, abs=1)
+        assert d["silences_over_threshold"] == 1
+
+    def test_short_gap_across_start_is_not_a_silence(self, app, client, db_session, make_cluster, make_device, make_user):
+        device = make_device(make_cluster())
+        start = datetime.utcnow() - timedelta(days=1)
+        _reading(db_session, device, start - timedelta(minutes=3))
+        _reading(db_session, device, start + timedelta(minutes=3))   # 6 min gap < 10
+        _reading(db_session, device, datetime.utcnow() - timedelta(minutes=1))
+        db_session.commit()
+        d = self._report(app, client, make_user(role=UserRole.SUPER_ADMIN))[device.id]
+        assert d["silences_over_threshold"] == 1   # only the long gap after it
+
+
+def test_clock_status(app, client, db_session, make_cluster, make_device, make_user):
+    """ok: quick deliveries. behind: even the quickest reading is over 10 min
+    late (one late batch doesn't count). ahead: any reading dated over 5 min
+    after it arrived. not_measured: fewer than 10 readings with a receive time."""
+    cluster = make_cluster()
+    ok, behind, ahead, few, late_batch = (make_device(cluster) for _ in range(5))
+    base = datetime.utcnow().replace(microsecond=0) - timedelta(hours=4)
+    for i in range(12):
+        t = base + timedelta(minutes=10 * i)
+        _reading(db_session, ok, t, received_at=t + timedelta(seconds=4))
+        _reading(db_session, behind, t, received_at=t + timedelta(minutes=45, seconds=3))
+        _reading(db_session, ahead, t, received_at=t + timedelta(seconds=4 if i else -900))
+        # a trap that buffered 6 readings for 3 h, then delivered live again
+        _reading(db_session, late_batch, t, received_at=t + timedelta(hours=3 if i < 6 else 0, seconds=5))
+    for i in range(3):
+        t = base + timedelta(minutes=10 * i)
+        _reading(db_session, few, t, received_at=t + timedelta(hours=2))
+    db_session.commit()
+    _as(app, make_user(role=UserRole.SUPER_ADMIN))
+    rows = _by_id(client.get("/monitoring/data-quality").json())
+
+    assert rows[ok.id]["clock_status"] == "ok"
+    assert rows[behind.id]["clock_status"] == "behind"
+    assert rows[behind.id]["min_delay_s"] == pytest.approx(45 * 60 + 3, abs=1)
+    assert rows[ahead.id]["clock_status"] == "ahead"
+    assert rows[few.id]["clock_status"] == "not_measured"
+    assert rows[late_batch.id]["clock_status"] == "ok"

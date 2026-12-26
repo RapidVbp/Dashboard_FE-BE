@@ -139,6 +139,113 @@ class TestHandleSensorData:
         handle_sensor_data(db_session, device, _sensor_payload(trap_status=True))
         assert trap_rows() == 2
 
+    def test_detection_link_edges(self, db_session, super_admin, make_device, backdate_dedupe_key):
+        device = make_device()
+        down = lambda: _types(db_session).count(NotificationType.DETECTION_LINK_DOWN)
+        up = lambda: _types(db_session).count(NotificationType.DETECTION_LINK_RESTORED)
+
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=True))
+        assert (down(), up()) == (0, 0)  # healthy, no history: nothing to say
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        assert (down(), up()) == (1, 0)  # the drop
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        assert (down(), up()) == (1, 0)  # still down -> no repeat
+        handle_sensor_data(db_session, device, _sensor_payload())  # flag missing = unknown
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        assert (down(), up()) == (1, 0)  # unknown in between doesn't start a new outage
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=True))
+        assert (down(), up()) == (1, 1)  # recovery
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=True))
+        assert (down(), up()) == (1, 1)
+        backdate_dedupe_key(f"link_down:{device.id}", minutes=61)
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        assert (down(), up()) == (2, 1)  # a new outage
+        row = db_session.query(Notification).filter(
+            Notification.notification_type == NotificationType.DETECTION_LINK_DOWN).first()
+        assert row.severity == NotificationSeverity.WARNING
+        assert row.action_url == f"/devices/{device.id}"
+
+    def test_detection_link_flapping_pages_once_an_hour(self, db_session, super_admin, make_device):
+        device = make_device()
+        for alive in (False, True, False, True, False):
+            handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=alive))
+        assert _types(db_session).count(NotificationType.DETECTION_LINK_DOWN) == 1
+        # Recoveries aren't throttled: each one is real news.
+        assert _types(db_session).count(NotificationType.DETECTION_LINK_RESTORED) == 2
+
+    def test_late_backfill_reading_fires_no_edge(self, db_session, super_admin, make_device):
+        device = make_device()
+        live = "2026-07-30T10:00:00"
+        handle_sensor_data(db_session, device, _sensor_payload(timestamp=live, esp1_link_alive=False))
+        assert _types(db_session).count(NotificationType.DETECTION_LINK_DOWN) == 1
+        # An 08:00 reading from the SD queue (link fine, trap on) arrives late.
+        handle_sensor_data(db_session, device, _sensor_payload(
+            timestamp="2026-07-30T08:00:00", esp1_link_alive=True, trap_status=True))
+        types = _types(db_session)
+        assert NotificationType.DETECTION_LINK_RESTORED not in types  # still down now
+        assert NotificationType.TRAP_TRIGGERED not in types  # history, not a flip now
+        # And a late old False after a live True is no new outage.
+        handle_sensor_data(db_session, device, _sensor_payload(timestamp="2026-07-30T11:00:00",
+                                                               esp1_link_alive=True))
+        assert _types(db_session).count(NotificationType.DETECTION_LINK_RESTORED) == 1
+        handle_sensor_data(db_session, device, _sensor_payload(timestamp="2026-07-30T09:00:00",
+                                                               esp1_link_alive=False))
+        assert _types(db_session).count(NotificationType.DETECTION_LINK_DOWN) == 1
+
+    def test_detection_link_first_reading_down_and_old_firmware(self, db_session, super_admin,
+                                                                make_device):
+        device = make_device()
+        handle_sensor_data(db_session, device, _sensor_payload())  # old firmware: no flag
+        handle_sensor_data(db_session, device, _sensor_payload())
+        assert NotificationType.DETECTION_LINK_DOWN not in _types(db_session)
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        assert _types(db_session).count(NotificationType.DETECTION_LINK_DOWN) == 1  # null -> false
+
+    def test_detection_link_ignores_test_mode(self, db_session, super_admin, make_device):
+        device = make_device()
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False), is_test=True)
+        assert NotificationType.DETECTION_LINK_DOWN not in _types(db_session)
+        # A test-mode False must not count as the last known state either.
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=True))
+        assert NotificationType.DETECTION_LINK_RESTORED not in _types(db_session)
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        assert _types(db_session).count(NotificationType.DETECTION_LINK_DOWN) == 1
+
+    def test_detection_link_ignores_imported_rows(self, db_session, super_admin, make_device):
+        # A CSV-imported link=False is history, not the current link state:
+        # it must neither suppress the real drop nor fake a recovery.
+        from app.device.models import DataImport
+        device = make_device()
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=True))
+        batch = DataImport(kind="sensor-readings", rows_total=1, rows_imported=1, rows_skipped=0,
+                           imported_by_user_id=super_admin.id)
+        db_session.add(batch)
+        db_session.flush()
+        db_session.add(SensorDeviceReading(device_id=device.id, timestamp=datetime(2026, 7, 30, 11),
+                                           trap_status=False, esp1_link_alive=False,
+                                           import_batch_id=batch.id))
+        db_session.commit()
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        assert _types(db_session).count(NotificationType.DETECTION_LINK_DOWN) == 1
+
+    def test_detection_link_restored_alert_and_handleable(self, db_session, super_admin, make_device):
+        device = make_device()
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=True))
+        rows = {n.notification_type: n for n in db_session.query(Notification).all()}
+        assert rows[NotificationType.DETECTION_LINK_DOWN].handleable
+        assert rows[NotificationType.DETECTION_LINK_RESTORED].severity == NotificationSeverity.SUCCESS
+
+    def test_detection_link_respects_offline_alerts_off(self, db_session, super_admin, make_device):
+        from app.notification.repository.notification_repository import NotificationPreferenceRepository
+        NotificationPreferenceRepository(db_session).update_preferences(super_admin.id, offline_alerts=False)
+        device = make_device()
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=False))
+        handle_sensor_data(db_session, device, _sensor_payload(esp1_link_alive=True))
+        types = _types(db_session)
+        assert NotificationType.DETECTION_LINK_DOWN not in types
+        assert NotificationType.DETECTION_LINK_RESTORED not in types
+
     def test_first_reading_with_trap_on_triggers(self, db_session, super_admin,
                                                  make_device):
         device = make_device()
@@ -1005,3 +1112,40 @@ class TestNotificationNeverCostsADetection:
         # Two different 250-char species: two notifications; the repeat is deduped.
         assert len(rows) == 2 and len(keys) == 2
         assert all(len(k) <= 255 for k in keys)
+
+
+class TestNotAMosquito:
+    """The model can report an event and decide it wasn't a mosquito
+    (binary_decision false). Stored and listed, never counted or alerted on."""
+
+    def test_rejected_event_stored_not_counted_no_alert(self, db_session, super_admin, make_device):
+        device = make_device()
+        handle_mosquito_event(db_session, device, _mosquito_payload(p_mosq=0.2, binary_decision=False))
+        assert db_session.query(MosquitoIndividualReading).count() == 1
+        assert device.total_mosquito_count == 0
+        assert NotificationType.SPECIES_DETECTED not in _types(db_session)
+        assert NotificationType.ACTIVITY_SURGE not in _types(db_session)
+
+    def test_without_decision_falls_back_to_p_mosq(self, db_session, super_admin, make_device):
+        device = make_device()
+        handle_mosquito_event(db_session, device, _mosquito_payload(p_mosq=0.3))   # rejected
+        handle_mosquito_event(db_session, device, _mosquito_payload(p_mosq=0.9))   # counted
+        handle_mosquito_event(db_session, device, _mosquito_payload())             # unknown: counted
+        assert device.total_mosquito_count == 2
+
+    def test_analysis_filter_leaves_rejected_out(self, db_session, super_admin, make_device):
+        from app.device.models import ANALYSIS_ANY_MOSQUITO_EVENT, ANALYSIS_MOSQUITO_EVENT
+        device = make_device()
+        handle_mosquito_event(db_session, device, _mosquito_payload(p_mosq=0.9, binary_decision=True))
+        handle_mosquito_event(db_session, device, _mosquito_payload(p_mosq=0.1, binary_decision=False))
+        q = db_session.query(MosquitoEvent)
+        assert q.filter(ANALYSIS_MOSQUITO_EVENT).count() == 1
+        assert q.filter(ANALYSIS_ANY_MOSQUITO_EVENT).count() == 2
+
+    def test_is_rejected(self):
+        from app.device.models import is_rejected
+        assert is_rejected(False, 0.9)          # the decision wins
+        assert not is_rejected(True, 0.1)
+        assert is_rejected(None, 0.49)
+        assert not is_rejected(None, 0.5)
+        assert not is_rejected(None, None)

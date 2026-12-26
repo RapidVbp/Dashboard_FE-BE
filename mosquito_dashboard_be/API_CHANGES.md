@@ -828,7 +828,7 @@ failure in non-technical language. Status polls every 10s, feeds every 30s.
 
 ---
 
-## 14. Unregistered-device detection (closes TODO.md §1)
+## 14. Unregistered-device detection (was TODO.md §1)
 
 MQTT data from an unregistered UUID used to be dropped with only a server log
 line. It is still dropped (no auto-registration — an unknown publisher may be
@@ -1261,3 +1261,16 @@ still accepted; late rows are now flagged. Thresholds live in one place,
 | System performance | `app/monitoring/system_performance.py`, `app/monitoring/{model_performance,device_health}.py`, `tests/test_system_performance.py`, `tests/test_model_performance.py`; FE: `app/(dashboard)/model-performance/page.tsx`, `queries/monitoring/monitoringQueries.ts` |
 | Dashboard charts | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `app/service/dashboard_service.py` |
 | Late uploads | `app/device/late_upload.py`, `app/device/schema.py`, `app/api_access/queries.py`, `app/device/imports.py`, `docs/public_api.md`, `tests/test_late_uploads.py`; FE: `components/tables/LateBadge.tsx`, `components/tables/{SensorDataTable,HistoricalDataTable}.tsx`, `app/(dashboard)/map/sensor/[id]/page.tsx`, `types/api.ts`, `queries/mosquito_data/mosquitoDeviceQueries.tsx`, `hooks/imports.ts` |
+
+---
+
+## Dashboard totals: change vs the previous period (additive)
+
+`GET /dashboard` → `totals` gains two fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `previous_mosquito_count` | int | Mosquitoes in the equally long window just before the totals window (end-exclusive) |
+| `mosquito_count_change_pct` | float \| null | % change vs that window, 1 decimal. `null` when the previous window had no mosquitoes, or when it starts before the scoped devices' first live event (a part-covered window would show a false rise) |
+
+Works for the rolling windows and for a custom `start_date`/`end_date` range. Same scope (clusters, region, device) as the other totals.

@@ -16,12 +16,13 @@ import threading
 from datetime import datetime
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api_access.auth import get_api_key_principal, get_api_key_principal_export
+from app.api_access.errors import ApiError
 from app.api_access.queries import (
     CLUSTER_COLUMNS,
     DEVICE_COLUMNS,
@@ -67,18 +68,19 @@ def list_sensor_readings(
     region: Optional[List[str]] = Query(default=None, description="Repeatable region filter"),
     start_date: Optional[datetime] = Query(default=None, description="Inclusive UTC lower bound"),
     end_date: Optional[datetime] = Query(default=None, description="Inclusive UTC upper bound"),
+    updated_since: Optional[datetime] = Query(default=None, description="Only rows that reached the server, or that an admin changed, at or after this time (incremental sync; catches late uploads)"),
     order: Literal["asc", "desc"] = Query(default="desc", description="By timestamp"),
     fields: Optional[str] = Query(default=None, description="Comma-separated subset of columns"),
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     cursor: Optional[str] = Query(default=None, description="next_cursor from the previous page"),
 ):
-    user, _ = principal
-    allowed = resolve_scope(session, user, cluster_id)
+    user, key = principal
+    allowed = resolve_scope(session, user, cluster_id, key.cluster_ids)
     field_names = parse_fields(fields, SENSOR_READING_COLUMNS)
     stmt = sensor_readings_stmt(
         allowed, field_names,
         device_ids=device_id, regions=region,
-        start_date=start_date, end_date=end_date,
+        start_date=start_date, end_date=end_date, updated_since=updated_since,
     )
     # Keyset columns are always selected internally; fields= only trims output.
     stmt = stmt.add_columns(SensorDeviceReading.timestamp, SensorDeviceReading.id)
@@ -101,6 +103,7 @@ def list_mosquito_events(
     region: Optional[List[str]] = Query(default=None),
     start_date: Optional[datetime] = Query(default=None),
     end_date: Optional[datetime] = Query(default=None),
+    updated_since: Optional[datetime] = Query(default=None, description="Only rows that reached the server, or that an admin changed, at or after this time (incremental sync; catches late uploads)"),
     species: Optional[str] = Query(default=None, description="Substring match"),
     genus: Optional[str] = Query(default=None, description="Substring match"),
     sex: Optional[str] = Query(default=None, description="Exact match"),
@@ -110,14 +113,15 @@ def list_mosquito_events(
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     cursor: Optional[str] = Query(default=None),
 ):
-    user, _ = principal
-    allowed = resolve_scope(session, user, cluster_id)
+    user, key = principal
+    allowed = resolve_scope(session, user, cluster_id, key.cluster_ids)
     field_names = parse_fields(fields, MOSQUITO_EVENT_COLUMNS)
     stmt = mosquito_events_stmt(
         allowed, field_names,
         device_ids=device_id, regions=region,
         start_date=start_date, end_date=end_date,
         species=species, genus=genus, sex=sex, age_group=age_group,
+        updated_since=updated_since,
     )
     stmt = stmt.add_columns(MosquitoEvent.timestamp, MosquitoEvent.id)
     stmt = apply_keyset(stmt, MosquitoEvent.timestamp, MosquitoEvent.id, order, cursor)
@@ -145,8 +149,8 @@ def list_devices(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
 ):
-    user, _ = principal
-    allowed = resolve_scope(session, user, cluster_id)
+    user, key = principal
+    allowed = resolve_scope(session, user, cluster_id, key.cluster_ids)
     field_names = parse_fields(fields, DEVICE_COLUMNS)
     stmt = devices_stmt(allowed, field_names, regions=region, search=search)
 
@@ -170,8 +174,8 @@ def list_clusters(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
 ):
-    user, _ = principal
-    allowed = resolve_scope(session, user, None)
+    user, key = principal
+    allowed = resolve_scope(session, user, None, key.cluster_ids)
     field_names = parse_fields(fields, CLUSTER_COLUMNS)
     stmt = clusters_stmt(allowed, field_names)
 
@@ -197,6 +201,8 @@ def _csv_escape(value):
         return "'" + value
     if value is None:
         return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value)
     return serialize_value(value)
 
 
@@ -208,6 +214,7 @@ def _csv_escape(value):
                 "download in constant memory.",
 )
 def export_data(
+    request: Request,
     session: Session = Depends(get_db),
     principal=Depends(get_api_key_principal_export),
     dataset: Literal["sensor-readings", "mosquito-events", "devices"] = Query(...),
@@ -217,20 +224,21 @@ def export_data(
     region: Optional[List[str]] = Query(default=None),
     start_date: Optional[datetime] = Query(default=None),
     end_date: Optional[datetime] = Query(default=None),
+    updated_since: Optional[datetime] = Query(default=None, description="Only rows that reached the server, or that an admin changed, at or after this time (incremental sync; catches late uploads)"),
     species: Optional[str] = Query(default=None),
     genus: Optional[str] = Query(default=None),
     sex: Optional[str] = Query(default=None),
     age_group: Optional[str] = Query(default=None),
     fields: Optional[str] = Query(default=None),
 ):
-    user, _ = principal
-    allowed = resolve_scope(session, user, cluster_id)
+    user, key = principal
+    allowed = resolve_scope(session, user, cluster_id, key.cluster_ids)
 
     if dataset == "sensor-readings":
         field_names = parse_fields(fields, SENSOR_READING_COLUMNS)
         stmt = sensor_readings_stmt(
             allowed, field_names, device_ids=device_id, regions=region,
-            start_date=start_date, end_date=end_date,
+            start_date=start_date, end_date=end_date, updated_since=updated_since,
         ).order_by(SensorDeviceReading.timestamp.asc(), SensorDeviceReading.id.asc())
     elif dataset == "mosquito-events":
         field_names = parse_fields(fields, MOSQUITO_EVENT_COLUMNS)
@@ -238,6 +246,7 @@ def export_data(
             allowed, field_names, device_ids=device_id, regions=region,
             start_date=start_date, end_date=end_date,
             species=species, genus=genus, sex=sex, age_group=age_group,
+            updated_since=updated_since,
         ).order_by(MosquitoEvent.timestamp.asc(), MosquitoEvent.id.asc())
     else:
         field_names = parse_fields(fields, DEVICE_COLUMNS)
@@ -245,10 +254,11 @@ def export_data(
 
     with _exports_lock:
         if _active_exports >= MAX_CONCURRENT_EXPORTS:
-            raise HTTPException(
-                status_code=429,
-                detail="Too many exports running; try again in a moment",
-                headers={"Retry-After": "30"},
+            raise ApiError(
+                429, "export_busy", "Too many exports running",
+                f"At most {MAX_CONCURRENT_EXPORTS} exports run at once. Retry in 30 s, "
+                "or use the cursor-paged list endpoints.",
+                headers={"Retry-After": "30"}, anchor="rate-limits",
             )
 
     def generate():
@@ -295,5 +305,6 @@ def export_data(
     return StreamingResponse(
         generate(),
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                 **getattr(request.state, "rate_limit", {})},
     )

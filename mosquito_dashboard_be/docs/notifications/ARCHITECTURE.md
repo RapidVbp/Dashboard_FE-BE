@@ -2,8 +2,8 @@
 
 How notifications flow from a trigger (MQTT message, API call, background job) to a user's
 bell, browser push, or inbox. Everything here describes the code as shipped; where the
-implementation deliberately deviates from `NOTIFICATIONS_PLAN.md`, the deviation is listed
-in [Deviations from the plan](#deviations-from-the-plan).
+implementation deliberately deviates from the original design plan (since removed), the
+deviation is listed in [Deviations from the plan](#deviations-from-the-plan).
 
 Related docs: [DATABASE.md](DATABASE.md) · [EVENT_FLOWS.md](EVENT_FLOWS.md) ·
 [API.md](API.md) · [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) · [DEPLOYMENT.md](DEPLOYMENT.md)

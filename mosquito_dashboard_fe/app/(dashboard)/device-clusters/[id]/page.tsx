@@ -1,10 +1,11 @@
 "use client"
 
-import React, { use } from "react"
+import React, { use, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ChevronLeft, Info, Users, Monitor, Calendar, PencilLine } from "lucide-react"
-import Link from "next/link"
+import BackButton from "@/components/ui/BackButton";
+import { Info, Users, Monitor, Calendar, PencilLine } from "lucide-react"
 import { useCluster } from "@/hooks/device"
+import ClusterFormModal from "@/components/clusters/ClusterFormModal"
 import DeviceTable from "@/components/tables/DeviceTable"
 
 function formatDate(iso: string): string {
@@ -21,6 +22,7 @@ export default function DeviceClusterDetailPage({ params }: { params: Promise<{ 
   // React 19 / Next 15 compatible way to unwrap params
   const { id } = use(params)
   const { data: cluster, isLoading, isError } = useCluster(id)
+  const [editing, setEditing] = useState(false)
 
   if (isLoading) {
     return (
@@ -46,12 +48,7 @@ export default function DeviceClusterDetailPage({ params }: { params: Promise<{ 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
         <div className="flex flex-row items-center gap-3">
-          <Link
-            href="/device-clusters"
-            className="border border-gray-300 rounded-lg p-1.5 hover:bg-gray-50 transition-colors"
-          >
-            <ChevronLeft strokeWidth={1.5} size={18} className="text-gray-600" />
-          </Link>
+          <BackButton href="/device-clusters" label="Back to device clusters" />
           <div>
             <h1 className="text-xl font-semibold text-gray-900 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span id="page-title">{cluster.name}</span>
@@ -68,13 +65,14 @@ export default function DeviceClusterDetailPage({ params }: { params: Promise<{ 
             </p>
           </div>
         </div>
-        <Link
-          href={`/device-clusters/${id}/edit`}
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
           className="flex items-center gap-2 self-start sm:self-auto rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors"
         >
           <PencilLine size={15} />
           Edit Cluster
-        </Link>
+        </button>
       </div>
 
       {/* Cluster Info Cards */}
@@ -130,6 +128,7 @@ export default function DeviceClusterDetailPage({ params }: { params: Promise<{ 
           <DeviceTable data={cluster.devices || []} isLoading={false} />
         </div>
       </div>
+      <ClusterFormModal target={editing ? Number(id) : null} onClose={() => setEditing(false)} />
     </div>
   )
 }

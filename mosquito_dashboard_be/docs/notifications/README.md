@@ -2,8 +2,7 @@
 
 In-app, browser-push, and email notifications for the Mosquito Dashboard: MQTT-driven
 alerts (species, battery, environment), device offline/online detection, account and
-researcher-flow events, and daily/weekly summaries. Design doc: `../../NOTIFICATIONS_PLAN.md`
-(these pages describe the code as shipped, including deviations from the plan).
+researcher-flow events, and daily/weekly summaries. These pages describe the code as shipped.
 
 | Doc | Contents |
 |---|---|

@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timezone
 from fastapi_mqtt import FastMQTT, MQTTConfig
 from app.device.models import (
-    DEVICE_SENT_SENSOR_READING, Device, SensorDeviceReading, MosquitoEvent, MosquitoIndividualReading,
+    DEVICE_SENT_SENSOR_READING, Device, SensorDeviceReading, MosquitoEvent, MosquitoIndividualReading, is_rejected,
 )
 from app.device.sightings import extract_raw_fix, record_sighting
 from app.core.database import SessionLocal
@@ -203,15 +203,31 @@ def handle_sensor_data(db, device: Device, data: dict, is_test: bool = False):
     # lands, scoped to real (non-test) readings only — a technician cycling
     # the trap in Test mode must never fire (or suppress) a live alert.
     previous_trap_on = False
+    previous_trap_at = None
+    previous_link = None  # last KNOWN real esp1_link_alive; None = never reported
+    previous_link_at = None
     if not is_test:
         previous = (
-            db.query(SensorDeviceReading.trap_status)
+            db.query(SensorDeviceReading.trap_status, SensorDeviceReading.timestamp)
             .filter(SensorDeviceReading.device_id == device.id,
                     SensorDeviceReading.is_test.is_(False), DEVICE_SENT_SENSOR_READING)
             .order_by(SensorDeviceReading.timestamp.desc(), SensorDeviceReading.id.desc())
             .first()
         )
         previous_trap_on = bool(previous[0]) if previous else False
+        previous_trap_at = previous[1] if previous else None
+        # Skip readings where the flag was missing (old firmware, bad value):
+        # "unknown" neither starts nor ends an outage.
+        last_known = (
+            db.query(SensorDeviceReading.esp1_link_alive, SensorDeviceReading.timestamp)
+            .filter(SensorDeviceReading.device_id == device.id,
+                    SensorDeviceReading.is_test.is_(False), DEVICE_SENT_SENSOR_READING,
+                    SensorDeviceReading.esp1_link_alive.isnot(None))
+            .order_by(SensorDeviceReading.timestamp.desc(), SensorDeviceReading.id.desc())
+            .first()
+        )
+        previous_link = last_known[0] if last_known else None
+        previous_link_at = last_known[1] if last_known else None
 
     device_ts = _logged_time(data, "timestamp", invalid)
     raw_trap = data.get("trap_status")
@@ -277,8 +293,19 @@ def handle_sensor_data(db, device: Device, data: dict, is_test: bool = False):
 
     emit(db, NotificationEvent.LOW_BATTERY, device=device,
          voltage=reading.battery_voltage, pct=reading.battery_pct)
-    if reading.trap_status and not previous_trap_on:
+    # Edge alerts compare against the newest earlier state. A reading older than
+    # that (SD-queue backfill arriving late) is history: it must not announce a
+    # flip that isn't happening now.
+    if reading.trap_status and not previous_trap_on and not (
+            previous_trap_at and reading.timestamp < previous_trap_at):
         emit(db, NotificationEvent.TRAP_TRIGGERED, device=device)
+    # Edge-triggered against the last known state: one alert when the link
+    # drops, one when it comes back. A reading without the flag changes nothing.
+    if not (previous_link_at and reading.timestamp < previous_link_at):
+        if reading.esp1_link_alive is False and previous_link is not False:
+            emit(db, NotificationEvent.DETECTION_LINK_DOWN, device=device)
+        elif reading.esp1_link_alive is True and previous_link is False:
+            emit(db, NotificationEvent.DETECTION_LINK_RESTORED, device=device)
     # External sensors reflect the environment; fall back to internal when absent.
     temperature = (
         reading.external_temperature
@@ -380,12 +407,14 @@ def handle_mosquito_event(db, device: Device, data: dict, is_test: bool = False)
 
         # The stored (checked) values, emitted only after the commit: a failed
         # emit rolls the session back and must never cost the detection.
-        detected.append({"species": individual.species, "genus": individual.genus,
-                         "sex": individual.sex, "age_group": individual.age_group})
+        # The model's own "not a mosquito" call: stored, never counted or alerted on.
+        if not is_rejected(individual.binary_decision, individual.p_mosq):
+            detected.append({"species": individual.species, "genus": individual.genus,
+                             "sex": individual.sex, "age_group": individual.age_group})
 
     device.last_activity = datetime.utcnow()
     if not is_test:
-        device.total_mosquito_count = (device.total_mosquito_count or 0) + saved
+        device.total_mosquito_count = (device.total_mosquito_count or 0) + len(detected)
     db.commit()
     _record_invalid(db, device, invalid)
     if is_test:
@@ -396,7 +425,8 @@ def handle_mosquito_event(db, device: Device, data: dict, is_test: bool = False)
 
     for fields in detected:
         emit(db, NotificationEvent.SPECIES_DETECTED, device=device, **fields)
-    emit(db, NotificationEvent.ACTIVITY_SURGE, device=device)
+    if detected:
+        emit(db, NotificationEvent.ACTIVITY_SURGE, device=device)
 
 
 @mqtt.on_connect()
@@ -476,8 +506,11 @@ async def on_message(client, topic, payload, qos, properties):
 
 @mqtt.on_disconnect()
 def on_disconnect(client, packet, exc=None):
-    logger.warning("Disconnected from MQTT broker")
     recorder.mark_disconnected()
+    if recorder.broker_state["shutting_down"]:
+        logger.info("Disconnected from MQTT broker (API shutting down)")
+        return
+    logger.warning("Disconnected from MQTT broker")
     # Persist the disconnect into the error feed so outages have history even
     # across API restarts. Guarded: this can fire during app shutdown when the
     # DB pool is already going away.

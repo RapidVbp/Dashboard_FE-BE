@@ -1,4 +1,4 @@
-"""Unregistered-device sightings (TODO.md §1): MQTT data from unknown UUIDs
+"""Unregistered-device sightings (API_CHANGES.md §14): MQTT data from unknown UUIDs
 is upserted into a visible sighting instead of only a log line, exposed via
 /devices/unregistered (SUPER_ADMIN), cleared automatically on registration
 and dismissable by hand."""

@@ -1,20 +1,11 @@
 "use client";
 
-import {
-  ComposedChart,
-  Bar,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  ReferenceArea,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useState } from "react";
 import Skeleton from "react-loading-skeleton";
 import type { DashboardGroupBy, CorrelationPoint } from "@/queries/dashboard/dashboardQueries";
-import { useChartZoom, ResetZoomButton, zoomAreaProps } from "./useChartZoom";
+import { bandAverages, type Band } from "@/lib/bands";
+import { CylinderGradient, CylinderSegment, cylinderId, type SegmentProps } from "./Cylinder3D";
 
 interface Props {
   data?: CorrelationPoint[];
@@ -26,50 +17,97 @@ interface Props {
   hideFilter?: boolean;
 }
 
-// Pearson r interpretation for a quick human-readable hint.
-function describeCorrelation(r: number | null | undefined): string {
-  if (r === null || r === undefined) return "Not enough data";
+// Pearson r in plain words.
+function describeLink(r: number | null | undefined, what: string): string {
+  if (r === null || r === undefined) return `Not enough data to tell how ${what} relates`;
   const a = Math.abs(r);
-  const strength = a >= 0.7 ? "strong" : a >= 0.4 ? "moderate" : a >= 0.2 ? "weak" : "negligible";
-  const dir = r > 0 ? "positive" : r < 0 ? "negative" : "no";
-  return `${strength} ${dir} correlation`;
+  if (a < 0.2) return `Little or no link with ${what}`;
+  const strength = a >= 0.7 ? "Strong" : a >= 0.4 ? "Moderate" : "Weak";
+  return `${strength} link: ${r > 0 ? "more" : "fewer"} mosquitoes when ${what} is higher`;
 }
 
-type TooltipEntry = { dataKey?: string | number; name?: string; value?: number | null; color?: string };
-
-function CorrelationTooltip({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="px-4 py-2.5 rounded-2xl bg-white text-sm shadow-lg border border-gray-200">
-      <div className="text-gray-500 text-xs mb-1">{label}</div>
-      {payload.map((p) => (
-        <div key={String(p.dataKey)} className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full inline-block" style={{ background: p.color }} />
-          <span className="text-gray-600">{p.name}:</span>
-          <span className="font-semibold">{p.value ?? "—"}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function CorrelationBadge({ label, r, color }: { label: string; r: number | null | undefined; color: string }) {
-  return (
-    <div className="flex flex-col rounded-xl border border-gray-100 px-4 py-2.5 bg-gray-50/50">
-      <span className="text-xs text-gray-500">{label}</span>
-      <span className="text-lg font-bold" style={{ color }}>
-        {r === null || r === undefined ? "—" : r.toFixed(3)}
-      </span>
-      <span className="text-[11px] text-gray-400">{describeCorrelation(r)}</span>
-    </div>
-  );
-}
+// One point = one time bucket of the selected window.
+const PERIOD_NOUN: Record<string, string> = { day: "hour", month: "day", year: "month" };
 
 const GROUP_BY_OPTIONS: { value: DashboardGroupBy; label: string }[] = [
   { value: "year", label: "Last Year" },
   { value: "month", label: "Last Month" },
   { value: "day", label: "Today" },
 ];
+
+function BandTooltip({ active, payload, unit, period }: { active?: boolean; payload?: Array<{ payload?: Band }>; unit: string; period: string }) {
+  const b = payload?.[0]?.payload;
+  if (!active || !b) return null;
+  return (
+    <div className="rounded-lg bg-primary px-3 py-2 text-white shadow-xl ring-2 ring-white">
+      <div className="text-[11px] text-white/75">{b.label}{unit}</div>
+      <div className="text-sm font-semibold font-mulish tabular-nums">
+        {b.avg.toFixed(1)} <span className="text-xs font-normal text-white/80">mosquitoes per {period} on average</span>
+      </div>
+      <div className="text-[11px] text-white/75 tabular-nums">from {b.n} {b.n === 1 ? period : `${period}s`} in this range</div>
+    </div>
+  );
+}
+
+function BandPanel({
+  title,
+  unit,
+  bands,
+  r,
+  what,
+  color,
+  light,
+  period,
+}: {
+  title: string;
+  unit: string;
+  bands: Band[];
+  r: number | null | undefined;
+  what: string;
+  color: string;
+  light: string;
+  period: string;
+}) {
+  const peak = bands.reduce<Band | undefined>((best, b) => (!best || b.avg > best.avg ? b : best), undefined);
+  return (
+    <div className="flex flex-col min-w-0 rounded-xl border border-gray-100 p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{title}</p>
+      {peak ? (
+        <p className="mt-1 text-sm text-gray-800">
+          Most activity at <span className="font-semibold" style={{ color }}>{peak.label}{unit}</span>
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-gray-400">No {what} readings in this period</p>
+      )}
+      <p className="text-xs text-gray-400">
+        {describeLink(r, what)}
+        {r !== null && r !== undefined && <span className="tabular-nums"> (r = {r.toFixed(2)})</span>}
+      </p>
+
+      <div className="mt-3 h-[180px]">
+        {bands.length > 0 && (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={bands} barCategoryGap="20%" margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
+              <CartesianGrid stroke="#F1F2F5" vertical={false} />
+              <XAxis dataKey="label" interval={0} tick={{ fill: "#6B7280", fontSize: 11 }} tickMargin={8} axisLine={false} tickLine={false} />
+              <YAxis width="auto" allowDecimals={false} tick={{ fill: "#6B7280", fontSize: 11 }} tickMargin={6} axisLine={false} tickLine={false} />
+              <Tooltip content={<BandTooltip unit={unit} period={period} />} cursor={{ fill: "#6B7280", fillOpacity: 0.06 }} wrapperStyle={{ outline: "none" }} />
+              <defs>
+                <CylinderGradient id={cylinderId(color)} color={color} />
+                <CylinderGradient id={cylinderId(light)} color={light} />
+              </defs>
+              <Bar dataKey="avg" maxBarSize={36} animationDuration={1000} animationEasing="ease-out"
+                shape={(p: SegmentProps) => {
+                  const c = bands[p.index ?? -1] === peak ? color : light;
+                  return <CylinderSegment {...p} color={c} gradientId={cylinderId(c)} isTop />;
+                }} />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function CorrelationChart({
   data = [],
@@ -82,14 +120,20 @@ export default function CorrelationChart({
 }: Props) {
   const [range, setRange] = useState<DashboardGroupBy>(groupBy ?? "month");
   const effectiveRange = groupBy ?? range;
-  const zoom = useChartZoom(data);
+  // Custom windows (date-range page passes no groupBy) have no fixed bucket size.
+  const period = (!groupBy && hideFilter ? undefined : PERIOD_NOUN[effectiveRange]) ?? "reading";
+
+  const tempBands = bandAverages(data, "temperature", [0.5, 1, 2, 5]);
+  const humidityBands = bandAverages(data, "humidity", [1, 2, 5, 10]);
 
   return (
-    <div className="bg-white rounded-lg font-raleway shadow-md p-6 sm:p-8 w-full">
-      <div className="flex flex-wrap gap-3 justify-between items-center mb-4">
-        <div>
-          <h2 className="text-base font-semibold">Mosquito Count vs Temperature &amp; Humidity</h2>
-          <p className="text-xs text-gray-400 mt-0.5">How mosquito counts track temperature and humidity over time</p>
+    <div data-export="correlation" className="bg-white rounded-lg font-raleway shadow-md p-4 sm:p-6 w-full">
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="min-w-0">
+          <h2 className="font-raleway text-base font-semibold text-gray-800">Mosquito Count vs Temperature &amp; Humidity</h2>
+          <p className="text-[13px] text-gray-400 mt-0.5">
+            Average mosquitoes per {period} at each temperature and humidity range
+          </p>
         </div>
 
         {!hideFilter && (
@@ -100,7 +144,7 @@ export default function CorrelationChart({
               setRange(next);
               onGroupByChange?.(next);
             }}
-            className="border border-gray rounded-lg focus:ring-0 focus:outline-none focus:border-primary px-4 py-2 text-gray-700 text-sm"
+            className="control shrink-0 focus:outline-none focus:border-primary"
           >
             {GROUP_BY_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
@@ -109,74 +153,19 @@ export default function CorrelationChart({
         )}
       </div>
 
-      <div className="flex flex-wrap gap-3 mb-4">
-        <CorrelationBadge label="Temperature (Pearson r)" r={temperatureCorrelation} color="#EF4444" />
-        <CorrelationBadge label="Humidity (Pearson r)" r={humidityCorrelation} color="#1565C0" />
-      </div>
-
-      <div className="border-t border-gray mb-6" />
-
-      <div className="relative select-none touch-pan-y cursor-crosshair w-full h-[240px] sm:h-[340px]">
-        <ResetZoomButton zoom={zoom} />
-        {isLoading ? (
-          <div className="w-full h-full flex items-center justify-center bg-gray-50/30 rounded-xl">
-            <Skeleton width="100%" height="100%" />
-          </div>
-        ) : data.length === 0 ? (
-          <div className="w-full h-full flex items-center justify-center text-sm text-gray-400">
-            No correlation data available.
-          </div>
-        ) : (
-          <ResponsiveContainer>
-            <ComposedChart aria-label="Mosquito Count vs Temperature & Humidity. How mosquito counts track temperature and humidity over time" data={zoom.data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }} {...zoom.chartProps}>
-              <CartesianGrid strokeDasharray="5 5" vertical={false} />
-              <XAxis
-                dataKey="label"
-                tick={{ fill: "#6B7280" }}
-                axisLine={false}
-                tickLine={false}
-                fontSize={12}
-              />
-              <YAxis
-                yAxisId="left"
-                tick={{ fill: "#6B7280" }}
-                axisLine={false}
-                tickLine={false}
-                fontSize={12}
-                allowDecimals={false}
-              />
-              <YAxis
-                yAxisId="right"
-                orientation="right"
-                tick={{ fill: "#6B7280" }}
-                axisLine={false}
-                tickLine={false}
-                fontSize={12}
-              />
-              <Tooltip content={<CorrelationTooltip />} />
-
-              {zoom.refArea && (
-                <ReferenceArea
-                  {...zoomAreaProps}
-                  yAxisId="left"
-                  x1={zoom.refArea.x1}
-                  x2={zoom.refArea.x2}
-                />
-              )}
-
-              <Bar yAxisId="left" dataKey="mosquito_count" name="Mosquito Count" fill="#93AAFD" radius={[4, 4, 0, 0]} maxBarSize={18} />
-              <Line yAxisId="right" type="monotone" dataKey="temperature" name="Temp (°C)" stroke="#EF4444" strokeWidth={2.5} dot={false} connectNulls />
-              <Line yAxisId="right" type="monotone" dataKey="humidity" name="Humidity (%)" stroke="#1565C0" strokeWidth={2.5} dot={false} connectNulls />
-            </ComposedChart>
-          </ResponsiveContainer>
-        )}
-      </div>
-
-      <div className="flex justify-center gap-6 mt-6 flex-wrap">
-        <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full" style={{ background: "#93AAFD" }} /><span className="text-gray-600 text-sm">Mosquito Count</span></div>
-        <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full" style={{ background: "#EF4444" }} /><span className="text-gray-600 text-sm">Temperature</span></div>
-        <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full" style={{ background: "#1565C0" }} /><span className="text-gray-600 text-sm">Humidity</span></div>
-      </div>
+      {isLoading ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Skeleton height={260} />
+          <Skeleton height={260} />
+        </div>
+      ) : data.length === 0 ? (
+        <div className="h-[200px] flex items-center justify-center text-sm text-gray-400">No data for this period.</div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <BandPanel title="By temperature" unit=" °C" bands={tempBands} r={temperatureCorrelation} what="temperature" color="#EA580C" light="#FDBA74" period={period} />
+          <BandPanel title="By humidity" unit="%" bands={humidityBands} r={humidityCorrelation} what="humidity" color="#1565C0" light="#90CAF9" period={period} />
+        </div>
+      )}
     </div>
   );
 }

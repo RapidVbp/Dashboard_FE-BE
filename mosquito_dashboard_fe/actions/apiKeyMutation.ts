@@ -6,6 +6,8 @@ export type CreateApiKeyPayload = {
     description?: string;
     /** Omit for a key that never expires. */
     expires_in_days?: number;
+    /** Omit for every cluster the owner can see. */
+    cluster_ids?: number[];
 };
 
 export async function createApiKey(data: CreateApiKeyPayload): Promise<ApiKeyCreated> {

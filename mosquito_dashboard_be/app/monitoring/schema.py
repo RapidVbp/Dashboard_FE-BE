@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 # Admin-only today, but carrying device_uuid: inheriting the mixin keeps the
@@ -26,10 +26,13 @@ class MqttStatusResponse(BaseModel):
     messages_24h: int = Field(..., description="Successfully stored messages in the last 24h")
     errors_24h: int = Field(..., description="Ingest failures in the last 24h (every occurrence, not deduped); invalid values are counted separately in invalid_values_24h")
     invalid_values_24h: int = Field(..., description="\"invalid_value\" rows in the last 24h: an impossible or unreadable field value was not stored as sent (blank, or OFF / server time where the field cannot be empty) and the rest of the message was stored (data quality, not an ingest failure)")
+    errors_by_type_24h: dict[str, int] = Field(
+        default={}, description="Every row in the last 24h by error_type, invalid_value included")
     devices_total: int
     devices_reporting: int = Field(..., description="Devices with sensor_data inside the offline threshold")
     silent_devices: list[SilentDevice] = Field(
         default=[], description="Devices outside the threshold, most recently heard first (capped)")
+    silent_total: int = Field(0, description="All devices outside the threshold (silent_devices is capped)")
     offline_threshold_min: int
 
 
@@ -49,6 +52,25 @@ class MqttErrorResponse(HidesDeviceUuidFromGuests):
     detail: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MqttErrorOccurrence(BaseModel):
+    occurred_at: datetime
+    detail: Optional[str] = None
+
+
+class MqttErrorGroup(HidesDeviceUuidFromGuests):
+    """Repeats of one problem (same type, device and topic) folded into one row.
+    detail isn't part of the key: it often carries the raw value or a parse
+    position, which would split every repeat. Each occurrence keeps its own."""
+    error_type: str
+    topic: Optional[str] = None
+    device_uuid: Optional[str] = None
+    detail: Optional[str] = Field(None, description="Detail of the latest occurrence")
+    count: int
+    first_at: datetime
+    last_at: datetime
+    recent: list[MqttErrorOccurrence] = Field(default=[], description="Latest occurrences, newest first (capped)")
 
 
 class DataQualityDevice(HidesDeviceUuidFromGuests):
@@ -99,6 +121,12 @@ class DataQualityDevice(HidesDeviceUuidFromGuests):
         0, description="Live readings received in the window (by server receive time, received_at) whose timestamp is "
                        "more than 5 minutes after that receive time, i.e. the device clock is ahead. Readings without "
                        "received_at (stored before the column existed, CSV-imported, HTTP-posted, or sent without a device timestamp) are not counted.")
+
+    clock_status: Literal["ok", "ahead", "behind", "not_measured"] = Field(
+        "not_measured", description="Device clock check. ahead: clock_ahead_count > 0. behind: even the quickest "
+                                    "measured reading arrived over 10 minutes after its timestamp (or the trap never "
+                                    "uploads live). not_measured: fewer than 10 readings with a receive time. "
+                                    "min_delay_s gives the size of the offset.")
 
     detections: int = Field(..., description="Live mosquito events in the window")
     detections_missing_p_mosq: int

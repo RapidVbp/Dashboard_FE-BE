@@ -63,3 +63,36 @@ export function downloadCsv<T>(
 
   URL.revokeObjectURL(url);
 }
+
+/**
+ * The header and first `maxRows` data rows of a CSV, for a preview. Handles
+ * quoted fields (commas, newlines and "" inside quotes), CRLF and a BOM.
+ * Stops early, so pass just the start of a big file, cut back to its last
+ * full line (a half line at the end would show as a short row).
+ */
+export function parseCsvHead(text: string, maxRows: number): { header: string[]; rows: string[][] } {
+  const out: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let quoted = false
+  const src = text.replace(/^\uFEFF/, '')
+  for (let i = 0; i < src.length && out.length <= maxRows; i++) {
+    const c = src[i]
+    if (quoted) {
+      if (c === '"' && src[i + 1] === '"') { field += '"'; i++ }
+      else if (c === '"') quoted = false
+      else field += c
+    } else if (c === '"') quoted = true
+    else if (c === ',') { row.push(field); field = '' }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && src[i + 1] === '\n') i++
+      row.push(field); field = ''
+      if (row.length > 1 || row[0] !== '') out.push(row) // skip blank lines
+      row = []
+    } else field += c
+  }
+  // Last line without a trailing newline.
+  if ((field !== '' || row.length) && !quoted && out.length <= maxRows) { row.push(field); out.push(row) }
+  const [header = [], ...rows] = out
+  return { header, rows: rows.slice(0, maxRows) }
+}

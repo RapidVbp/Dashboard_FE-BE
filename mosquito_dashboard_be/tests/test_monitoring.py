@@ -264,6 +264,42 @@ class TestMonitoringEndpoints:
         assert latest["test_count"] == 1
         assert all(b["sensor_count"] == 0 for b in buckets[:-1])
 
+    def test_status_messages_match_24h_chart(self, client, login_as, super_admin,
+                                             make_device, db_session):
+        login_as(super_admin)
+        device = make_device()
+        hour = datetime.utcnow().replace(minute=0, second=0, microsecond=0)
+        for back, n in ((23, 3), (24, 100)):  # oldest chart bar counts; the one before doesn't
+            db_session.add(MqttTrafficHourly(bucket_start=hour - timedelta(hours=back),
+                                             device_id=device.id, event_type="sensor_data",
+                                             is_test=False, message_count=n))
+        db_session.commit()
+        status = client.get("/monitoring/mqtt/status").json()
+        chart = client.get("/monitoring/mqtt/traffic?hours=24").json()
+        assert status["messages_24h"] == 3
+        assert sum(b["sensor_count"] for b in chart) == status["messages_24h"]
+
+    def test_traffic_custom_range(self, client, login_as, super_admin,
+                                  make_device, db_session):
+        login_as(super_admin)
+        device = make_device()
+        day = datetime.utcnow().date() - timedelta(days=3)
+        inside = datetime.combine(day, datetime.min.time()) + timedelta(hours=5)
+        for when in (inside, inside + timedelta(days=1), inside - timedelta(days=1)):
+            db_session.add(MqttTrafficHourly(bucket_start=when, device_id=device.id,
+                                             event_type="sensor_data", is_test=False,
+                                             message_count=2))
+        db_session.commit()
+
+        r = client.get(f"/monitoring/mqtt/traffic?start_date={day}&end_date={day}")
+        assert r.status_code == 200
+        buckets = r.json()
+        assert len(buckets) == 24  # whole UTC day, hour by hour
+        assert sum(b["sensor_count"] for b in buckets) == 2  # neighbours left out
+        assert buckets[5]["sensor_count"] == 2
+        assert client.get(f"/monitoring/mqtt/traffic?start_date={day}").status_code == 422
+        assert client.get(f"/monitoring/mqtt/traffic?start_date={day}&end_date={day - timedelta(days=1)}").status_code == 422
+
     def test_device_timeline_scoped_and_404(self, client, login_as, super_admin,
                                             make_device, db_session):
         login_as(super_admin)
@@ -290,6 +326,56 @@ class TestMonitoringEndpoints:
         only = client.get("/monitoring/mqtt/errors?error_type=invalid_payload").json()
         assert only["total"] == 1
         assert only["items"][0]["topic"] == "t"
+
+
+    def test_errors_grouped(self, client, login_as, super_admin, db_session):
+        login_as(super_admin)
+        now = datetime.utcnow()
+        for minutes in (30, 20, 10):
+            db_session.add(MqttIngestError(error_type="broker_disconnected", occurred_at=now - timedelta(minutes=minutes)))
+        db_session.add(MqttIngestError(error_type="unknown_device", device_uuid="ghost", occurred_at=now - timedelta(minutes=40)))
+        db_session.add(MqttIngestError(error_type="unknown_device", device_uuid="other", occurred_at=now - timedelta(minutes=5)))
+        db_session.commit()
+
+        body = client.get("/monitoring/mqtt/errors/grouped").json()
+        assert body["total"] == 3
+        first, second, third = body["items"]
+        # Latest group first; a different device is its own group.
+        assert (first["error_type"], first["device_uuid"], first["count"]) == ("unknown_device", "other", 1)
+        assert (second["error_type"], second["count"]) == ("broker_disconnected", 3)
+        assert second["recent"][0]["occurred_at"] > second["recent"][-1]["occurred_at"] and len(second["recent"]) == 3
+        assert second["first_at"] < second["last_at"]
+        assert third["device_uuid"] == "ghost"
+        only = client.get("/monitoring/mqtt/errors/grouped?error_type=broker_disconnected").json()
+        assert only["total"] == 1 and only["items"][0]["count"] == 3
+
+    def test_grouped_folds_differing_details_and_caps_recent(self, client, login_as, super_admin, db_session):
+        login_as(super_admin)
+        now = datetime.utcnow()
+        for m in range(12):
+            db_session.add(MqttIngestError(error_type="invalid_value", device_uuid="d", detail=f"battery={150 + m}",
+                                           occurred_at=now - timedelta(minutes=m)))
+        db_session.add(MqttIngestError(error_type="invalid_value", device_uuid="e", detail="battery=150",
+                                       occurred_at=now - timedelta(hours=1)))
+        db_session.commit()
+        body = client.get("/monitoring/mqtt/errors/grouped").json()
+        assert body["total"] == 2  # one per device, not one per raw value
+        d, e = body["items"]
+        assert (d["device_uuid"], d["count"], len(d["recent"])) == ("d", 12, 10)
+        assert d["detail"] == "battery=150" and d["recent"][1]["detail"] == "battery=151"
+        assert (e["device_uuid"], e["count"]) == ("e", 1)
+
+    def test_status_counts_errors_by_type_and_all_silent(self, client, login_as, super_admin,
+                                                         make_device, db_session):
+        login_as(super_admin)
+        for _ in range(12):
+            make_device(last_sensor_data_at=None)
+        record_error(db_session, "broker_disconnected")
+        record_error(db_session, "broker_disconnected")
+        record_error(db_session, "invalid_value", device_uuid="d", detail="x")
+        body = client.get("/monitoring/mqtt/status").json()
+        assert body["errors_by_type_24h"] == {"broker_disconnected": 2, "invalid_value": 1}
+        assert body["silent_total"] == 12 and len(body["silent_devices"]) == 10
 
 
 # ── Watchdog + cleanup jobs ──────────────────────────────────────────────────
@@ -349,3 +435,30 @@ class TestMonitoringCleanup:
         db_session.expire_all()
         assert db_session.query(MqttTrafficHourly).count() == 1
         assert db_session.query(MqttIngestError).count() == 1
+
+
+class TestBrokerDisconnect:
+    """A real drop is logged; our own shutdown (restart, deploy, reload) isn't."""
+
+    @pytest.fixture(autouse=True)
+    def patched_session(self, monkeypatch, TestingSessionLocal):
+        monkeypatch.setattr(mqtt_client, "SessionLocal", TestingSessionLocal)
+
+    def test_real_drop_is_recorded(self, db_session):
+        recorder.broker_state["shutting_down"] = False
+        mqtt_client.on_disconnect(None, None, exc=ConnectionError("broker went away"))
+        rows = db_session.query(MqttIngestError).filter_by(error_type="broker_disconnected").all()
+        assert len(rows) == 1 and "broker went away" in rows[0].detail
+        assert recorder.broker_state["connected"] is False
+
+    @pytest.fixture(autouse=True)
+    def not_shutting_down(self):
+        recorder.broker_state["shutting_down"] = False
+        yield
+        recorder.broker_state["shutting_down"] = False
+
+    def test_shutdown_disconnect_is_not_a_problem(self, db_session):
+        recorder.mark_shutting_down()
+        mqtt_client.on_disconnect(None, None)
+        assert db_session.query(MqttIngestError).count() == 0
+        assert recorder.broker_state["connected"] is False

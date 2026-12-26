@@ -7,15 +7,16 @@ from app.audit.models import AuditAction
 from app.audit.recorder import audit
 from app.authentication.models import User
 from app.core.pagination import Page
-from app.authentication.schema import UserCreate, UserLogin, UserLogout, UserResponse, UserUpdate,UserLoginResponse,ResearcherRequestCreate,ResearcherRequestResponse,UpdateResearcherRequest,ForgotPasswordRequest,VerifyOTPRequest,ResetPasswordRequest,MessageResponse,TwoFactorChallengeResponse,TwoFactorVerifyRequest,TwoFactorResendRequest,TwoFactorToggleRequest,RefreshRequest,ProfileUpdateRequest,ChangePasswordRequest
+from app.authentication.schema import UserCreate, UserLogin, UserLogout, UserResponse, UserUpdate,UserLoginResponse,ResearcherRequestResponse,UpdateResearcherRequest,ForgotPasswordRequest,VerifyOTPRequest,ResetPasswordRequest,MessageResponse,TwoFactorChallengeResponse,TwoFactorVerifyRequest,TwoFactorResendRequest,TwoFactorToggleRequest,RefreshRequest,ProfileUpdateRequest,ChangePasswordRequest
 from app.core.database import get_db
 from sqlalchemy.orm import Session
-from app.service.email_service import send_welcome_email,send_researcher_request_email,send_researcher_approved_email,send_researcher_declined_email,send_password_reset_otp_email
+from app.service.email_service import send_welcome_email,send_researcher_approved_email,send_researcher_declined_email,send_password_reset_otp_email,send_admin_password_reset_email
 from utils.protected_route import get_current_user
 from app.core.security.permissions import require_admin, require_super_admin, is_super_admin, manages_cluster
 
 from app.notification.events import NotificationEvent, emit
 from app.service.user_service import UserService
+from app.core.config import settings
 from app.service.reseacher_request_service import ResearcherRequestService
 from fastapi import status
 from app.device.models import DeviceCluster
@@ -226,6 +227,7 @@ def get_users(session: Session = Depends(get_db),
               role: str = None,
               approval_status: str = None,
               search: Optional[str] = Query(default=None, description="Matches first name, last name or email"),
+              active: bool = Query(default=True, description="False lists users whose access was removed"),
               current_user: UserResponse = Depends(require_admin),
               ):
     # Super admin sees everyone; a cluster admin sees only their cluster's users.
@@ -245,6 +247,7 @@ def get_users(session: Session = Depends(get_db),
             approval_status=approval_status,
             restrict_cluster_id=restrict_cluster_id,
             search=search,
+            active=active,
         )
     except Exception as e:
         raise e
@@ -297,6 +300,62 @@ def update_user(user_id: int, update_data: UserUpdate, session: Session = Depend
 
 
 
+@router.post("/users/{user_id}/send-password-reset",status_code=status.HTTP_200_OK,response_model=MessageResponse)
+def send_password_reset(user_id: int, request: Request, background_tasks: BackgroundTasks,
+                        session: Session = Depends(get_db),
+                        current_user: UserResponse = Depends(require_admin)):
+    """An admin emails someone a link to the reset page. There they request
+    their own code, enter it and choose a password, so the admin never knows
+    it. Same rules as editing: a cluster admin only for plain users in their
+    own cluster."""
+    if user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="Use Change password on your profile for your own account")
+    service = UserService(session)
+    existing = service.get_user_by_id(user_id)
+    if not is_super_admin(current_user):
+        if not manages_cluster(current_user, existing.cluster_id):
+            raise HTTPException(status_code=404, detail="User not found")
+        if existing.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+            raise HTTPException(status_code=403, detail="Only a super admin can reset an admin's password")
+    if existing.is_active is False:
+        raise HTTPException(status_code=400, detail="Their access is removed. Restore access first.")
+    audit(session, AuditAction.PASSWORD_RESET_SENT_BY_ADMIN,
+          actor_user_id=current_user.id, actor_email=current_user.email,
+          target_type="user", target_id=existing.id, ip=_client_ip(request))
+    background_tasks.add_task(send_admin_password_reset_email, existing.email, existing.first_name,
+                              _reset_link(request))
+    return MessageResponse(message=f"Reset link sent to {existing.email}.")
+
+
+def _reset_link(request: Request) -> str:
+    """The reset page on the dashboard the admin is using. Only a configured
+    CORS origin is trusted, so a forged Origin can't put its own link in the email."""
+    allowed = [o.strip().rstrip("/") for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    base = origin if origin in allowed else (allowed[-1] if allowed else "")
+    return f"{base}/forgot-password?from=admin"
+
+
+@router.delete("/users/{user_id}",status_code=status.HTTP_204_NO_CONTENT)
+def remove_user_access(user_id: int, session: Session = Depends(get_db),
+                       current_user: UserResponse = Depends(require_admin)):
+    """Remove a user's access ("Delete" in the UI), never the row: imports,
+    trap counts and exclusions keep who entered them. update_user signs them out
+    (token_version), blocks sign-in (is_active) and revokes their API keys in one
+    commit. Restore with PATCH is_active=true; keys stay revoked."""
+    if user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You can't remove your own access")
+    service = UserService(session)
+    existing = service.get_user_by_id(user_id)
+    if not is_super_admin(current_user):
+        # Same rules as editing: own cluster only, and never an admin account.
+        if not manages_cluster(current_user, existing.cluster_id):
+            raise HTTPException(status_code=404, detail="User not found")
+        if existing.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+            raise HTTPException(status_code=403, detail="Only a super admin can remove an admin account")
+    service.update_user(user_id, UserUpdate(is_active=False), actor=current_user)
+
+
 @router.get("/researcher-requests",status_code=status.HTTP_200_OK,response_model=Page[ResearcherRequestResponse],
             dependencies=[Depends(require_super_admin)])
 def get_researcher_requests(session: Session = Depends(get_db),
@@ -312,20 +371,6 @@ def get_researcher_requests(session: Session = Depends(get_db),
         raise e
 
 
-# Deliberately unauthenticated: signup POSTs here immediately after registering,
-# before the user has ever logged in and therefore before any token exists.
-@router.post("/researcher-requests",status_code=status.HTTP_201_CREATED,response_model=ResearcherRequestResponse)
-def create_researcher_request(request_data: ResearcherRequestCreate, background_tasks:BackgroundTasks,session: Session = Depends(get_db)):
-    try:
-        researcher_request_service = ResearcherRequestService(session)
-        researcher_request = researcher_request_service.create_researcher_request(request_data)
-        background_tasks.add_task(send_researcher_request_email, researcher_request.user.email, researcher_request.user.first_name)
-        return researcher_request
-    except Exception as e:
-        raise e
-    
-
-
 @router.patch("/researcher-requests/{request_id}/status",status_code=status.HTTP_200_OK,response_model=ResearcherRequestResponse)
 def update_researcher_request_status(request_id: int, status: str, background_tasks:BackgroundTasks,session: Session = Depends(get_db),
                                      current_user: UserResponse = Depends(require_super_admin)):
@@ -339,17 +384,13 @@ def update_researcher_request_status(request_id: int, status: str, background_ta
         researcher_request_service = ResearcherRequestService(session)
         researcher_request=researcher_request_service.update_researcher_request_status(request_id, normalized_status)
         if normalized_status == "approved":
-            cluster_uuid = None
             cluster = None
             if researcher_request.cluster_id is not None:
                 cluster = session.query(DeviceCluster).filter(DeviceCluster.id == researcher_request.cluster_id).first()
-                if cluster:
-                    cluster_uuid = cluster.cluster_uuid
             background_tasks.add_task(
                 send_researcher_approved_email,
                 researcher_request.user.email,
                 researcher_request.user.first_name,
-                cluster_uuid,
             )
             emit(session, NotificationEvent.RESEARCHER_REQUEST_APPROVED,
                  user=researcher_request.user, cluster=cluster)
@@ -381,17 +422,13 @@ def update_researcher_request(request_id: int, request_data: UpdateResearcherReq
             normalized_status = "rejected"
 
         if normalized_status == "approved":
-            cluster_uuid = None
             cluster = None
             if researcher_request.cluster_id is not None:
                 cluster = session.query(DeviceCluster).filter(DeviceCluster.id == researcher_request.cluster_id).first()
-                if cluster:
-                    cluster_uuid = cluster.cluster_uuid
             background_tasks.add_task(
                 send_researcher_approved_email,
                 researcher_request.user.email,
                 researcher_request.user.first_name,
-                cluster_uuid,
             )
             emit(session, NotificationEvent.RESEARCHER_REQUEST_APPROVED,
                  user=researcher_request.user, cluster=cluster)

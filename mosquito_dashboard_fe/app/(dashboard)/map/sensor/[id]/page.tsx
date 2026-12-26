@@ -1,22 +1,19 @@
 "use client";
 import dynamic from "next/dynamic";
+import { confidenceCell, confidenceCsv } from "@/components/tables/HistoricalDataTable";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import StatStrip from "@/components/cards/StatStrip";
+import DeviceCharts from "@/components/Charts/DeviceCharts";
+import type { StatCard } from "@/components/cards/dashboardStatCards";
+import { Ban, BatteryMedium, Clock, Eye, Power, RotateCcw, Wifi } from "lucide-react";
 import SensorMetricCard from "@/components/cards/SensorMetricCard";
-import Skeleton from "react-loading-skeleton";
-import "react-loading-skeleton/dist/skeleton.css";
 import humidityIcon from '@/public/images/humidity.png'
 import temperatureIcon from '@/public/images/temperature.png'
 import pressureIcon from '@/public/images/pressure.png'
 import batteryIcon from '@/public/images/battery.png'
-import MosquitoCountChart from "@/components/Charts/MosquitoCountChart";
-import MosquitoTrendChart from "@/components/Charts/MosquitoTrendChart";
-import MosquitoGenderChart from "@/components/Charts/MosquitoGenderChart";
-import ActiveStatusTrendChart from "@/components/Charts/ActiveStatusTrendChart";
-import TemperatureTrendChart from "@/components/Charts/TemperatureTrendChart";
-import HumidityTrendChart from "@/components/Charts/HumidityTrendChart";
-import PressureTrendChart from "@/components/Charts/PressureTrendChart";
-import BatteryTrendChart from "@/components/Charts/BatteryTrendChart";
+import Skeleton from "react-loading-skeleton";
+import "react-loading-skeleton/dist/skeleton.css";
 
 const MapWithNoSSR = dynamic(
   () => import("@/components/map/MapClient").then((m) => m.default),
@@ -31,20 +28,28 @@ const MapWithNoSSR = dynamic(
 );
 
 import { useDevice, useDeviceCharts } from "@/hooks/device";
+import { useDashboardTotals } from "@/hooks/dashboard";
+import DateRangePicker, { formatRange, type DateRange } from "@/components/filters/DateRangePicker";
+import { previousLabel } from "@/components/cards/dashboardStatCards";
+import type { DashboardGroupBy } from "@/queries/dashboard/dashboardQueries";
 import DetectorWarning from "@/components/devices/DetectorWarning";
 import { useMosquitoEventsByDeviceUuidWithFilters } from "@/hooks/mosquito";
 import { extractItems, toPaginated, fetchAllPages, DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import Pagination from "@/components/Pagination";
 import { locationLabel } from "@/lib/location";
-import { batteryVoltage, detectionConfidence, externalHumidity, externalPressure, externalTemp, internalHumidity, internalPressure, internalTemp } from "@/lib/reading";
+import { batteryVoltage, detectionConfidence, modelLabel, externalHumidity, externalPressure, externalTemp, internalHumidity, internalPressure, internalTemp } from "@/lib/reading";
 import { getMosquitoEventsByDeviceUuid, type MosquitoEvent, type MosquitoRange } from "@/queries/mosquito_data/mosquitoDeviceQueries";
 import type { ChartGroupBy } from "@/queries/device/deviceChartsQueries";
 import DownloadCsvButton from "@/components/tables/DownloadCsvButton";
 import ColumnVisibilityDropdown, { useColumnVisibility } from "@/components/tables/ColumnVisibilityDropdown";
 import SensorDataTable from "@/components/tables/SensorDataTable";
-import ExclusionControl, { ExcludedBadge, exclusionCsv, exclusionTitle, excludedCellClass, useCanManageCluster } from "@/components/tables/ExclusionControl";
+import { ExcludedBadge, ExclusionModal, exclusionCsv, exclusionTitle, excludedCellClass, useCanManageCluster } from "@/components/tables/ExclusionControl";
+import { RowMenu, SelectBox, SelectionBar, useRowSelection } from "@/components/tables/RowTools";
+import { DetectionDetail } from "@/components/tables/RowDetail";
+import type { ExclusionTarget } from "@/hooks/device";
 import type { Exclusion, UploadTiming } from "@/types/api";
 import { LateBadge, uploadLabel } from "@/components/tables/LateBadge";
+import PageTabs from "@/components/ui/PageTabs";
 
 // A missing reading is unknown, not zero — `|| 0` would render "0 °C" / "0 V"
 // for a device that has never reported, which reads as a real measurement.
@@ -69,7 +74,7 @@ function formatTimestamp(iso: string | undefined): string {
   });
 }
 
-type MosquitoTableRow = Partial<Exclusion> & Partial<UploadTiming> & { timestamp?: string; eventId: number; species: string; genus: string; ageGroup: string; sex: string; iso: string; mosqConf: string; genusConf: string; sexConf: string };
+type MosquitoTableRow = Partial<Exclusion> & Partial<UploadTiming> & { timestamp?: string; eventId: number; event: MosquitoEvent; species: string; genus: string; ageGroup: string; sex: string; iso: string; mosqConf: string; notMosquito: boolean; genusConf: string; sexConf: string };
 
 // The event's exclusion flag and upload timing, carried onto each of its table rows.
 const exclusionOf = (event: MosquitoEvent) => ({
@@ -81,12 +86,14 @@ const exclusionOf = (event: MosquitoEvent) => ({
   received_at: event.received_at ?? null,
   late: event.late ?? null,
   over_30_days: event.over_30_days ?? null,
+  event,
 });
 
 // A single column definition drives both the table cell and the CSV export,
 // so hiding a column hides it in both places.
 type MosquitoColumn = {
   header: string;
+  hiddenByDefault?: boolean;
   thClass?: string;
   tdClass?: string;
   cell: (row: MosquitoTableRow) => React.ReactNode;
@@ -96,44 +103,46 @@ type MosquitoColumn = {
 const MOSQUITO_COLUMNS: MosquitoColumn[] = [
   {
     header: "Genus",
-    tdClass: "px-5 py-4 font-medium text-gray-800",
+    tdClass: "px-4 py-3 font-medium text-gray-800",
     cell: (r) => r.genus,
     csv: (r) => r.genus,
   },
   {
     header: "Species",
+    hiddenByDefault: true,
     thClass: "text-center",
-    tdClass: "px-5 py-4 text-gray-600 text-center",
+    tdClass: "px-4 py-3 text-gray-600 text-center",
     cell: (r) => r.species,
     csv: (r) => r.species,
   },
   {
     header: "Age Group",
+    hiddenByDefault: true,
     thClass: "text-center",
-    tdClass: "px-5 py-4 text-gray-600 text-center",
+    tdClass: "px-4 py-3 text-gray-600 text-center",
     cell: (r) => r.ageGroup,
     csv: (r) => r.ageGroup,
   },
   {
     header: "Sex",
     thClass: "text-center",
-    tdClass: "px-5 py-4 text-gray-600 text-center",
+    tdClass: "px-4 py-3 text-gray-600 text-center",
     cell: (r) => r.sex,
     csv: (r) => r.sex,
   },
-  { header: "Mosquito confidence", thClass: "text-center", tdClass: "px-5 py-4 text-gray-600 text-center", cell: (r) => r.mosqConf, csv: (r) => r.mosqConf },
-  { header: "Genus confidence", thClass: "text-center", tdClass: "px-5 py-4 text-gray-600 text-center", cell: (r) => r.genusConf, csv: (r) => r.genusConf },
-  { header: "Sex confidence", thClass: "text-center", tdClass: "px-5 py-4 text-gray-600 text-center", cell: (r) => r.sexConf, csv: (r) => r.sexConf },
+  { header: "Mosquito confidence", thClass: "text-center", tdClass: "px-4 py-3 text-gray-600 text-center", cell: confidenceCell, csv: confidenceCsv },
+  { header: "Genus confidence", hiddenByDefault: true, thClass: "text-center", tdClass: "px-4 py-3 text-gray-600 text-center", cell: (r) => r.genusConf, csv: (r) => r.genusConf },
+  { header: "Sex confidence", hiddenByDefault: true, thClass: "text-center", tdClass: "px-4 py-3 text-gray-600 text-center", cell: (r) => r.sexConf, csv: (r) => r.sexConf },
   {
     header: "Timestamp",
     thClass: "text-right",
-    tdClass: "px-5 py-4 text-gray-600 text-right",
+    tdClass: "px-4 py-3 text-gray-600 text-right",
     cell: (r) => formatTimestamp(r.iso),
     csv: (r) => formatTimestamp(r.iso),
   },
-  { header: "Excluded", thClass: "text-center", tdClass: "px-5 py-4 text-center", cell: (r) => <ExcludedBadge row={r} />, csv: exclusionCsv },
-  { header: "Upload", thClass: "text-center", tdClass: "px-5 py-4 whitespace-nowrap text-center", cell: (r) => <LateBadge row={r} />, csv: uploadLabel },
-  { header: "Arrived", thClass: "text-center", tdClass: "px-5 py-4 text-gray-600 text-center", cell: (r) => formatTimestamp(r.received_at ?? undefined), csv: (r) => (r.received_at ? formatTimestamp(r.received_at) : "") },
+  { header: "Excluded", thClass: "text-center", tdClass: "px-4 py-3 text-center", cell: (r) => <ExcludedBadge row={r} />, csv: exclusionCsv },
+  { header: "Delivery", thClass: "text-center", tdClass: "px-4 py-3 whitespace-nowrap text-center", cell: (r) => <LateBadge row={r} />, csv: uploadLabel },
+  { header: "Arrived", hiddenByDefault: true, thClass: "text-center", tdClass: "px-4 py-3 text-gray-600 text-center", cell: (r) => formatTimestamp(r.received_at ?? undefined), csv: (r) => (r.received_at ? formatTimestamp(r.received_at) : "") },
 ];
 
 function normalizeCoordinate(value: unknown, maxAbs: number): number | null {
@@ -161,10 +170,10 @@ function eventsToRows(events: MosquitoEvent[]): MosquitoTableRow[] {
 
     // Newer API shape: one mosquito_reading per event.
     if (single && typeof single === "object") {
-      const genus = single?.genus || "—";
+      const genus = modelLabel(single?.genus);
       const species = single?.species || "—";
       const ageGroup = single?.age_group || "—";
-      const sex = single?.sex || "—";
+      const sex = modelLabel(single?.sex);
       // Show event.timestamp primarily (user asked for timestamp)
       const iso = batchIso || (typeof single?.detection_timestamp === "string" ? single.detection_timestamp : "");
       rows.push({
@@ -224,17 +233,20 @@ export default function SensorDetailPage() {
   const params = useParams();
   const id = params?.id as string | undefined;
   const { data: device, isLoading } = useDevice(id || "");
-  const [activeTab, setActiveTab] = useState<"readings" | "sensor-history" | "graphs">("readings");
+  const [activeTab, setActiveTab] = useState<"summary" | "readings" | "environment" | "sensor-history" | "graphs">("summary");
   // "all" omits the range param — the API then returns every event, which is
   // the only way to reach data older than the widest rolling window (month).
-  const [range, setRange] = useState<MosquitoRange | "all">("month");
+  const [range, setRange] = useState<MosquitoRange | "all" | "custom">("month");
+  const [eventsRange, setEventsRange] = useState<DateRange>({ start: "", end: "" });
+  const eventsCustom = range === "custom" && !!eventsRange.start && !!eventsRange.end;
   const [chartGroupBy, setChartGroupBy] = useState<ChartGroupBy>("month");
   const [page, setPage] = useState(1);
 
   // Jump back to the first page whenever the range changes (render-phase reset).
-  const [prevRange, setPrevRange] = useState(range);
-  if (range !== prevRange) {
-    setPrevRange(range);
+  const rangeKey = `${range}|${eventsRange.start}|${eventsRange.end}`;
+  const [prevRange, setPrevRange] = useState(rangeKey);
+  if (rangeKey !== prevRange) {
+    setPrevRange(rangeKey);
     setPage(1);
   }
 
@@ -244,9 +256,12 @@ export default function SensorDetailPage() {
     () => ({ device_uuid: [deviceUuid] }),
     [deviceUuid]
   );
+  const eventsFilters = range === "custom"
+    ? (eventsCustom ? { start_date: `${eventsRange.start}T00:00:00`, end_date: `${eventsRange.end}T23:59:59` } : {})
+    : { range: range === "all" ? undefined : range };
   const { data: mosquitoEventsPage, isLoading: isMosquitoLoading } = useMosquitoEventsByDeviceUuidWithFilters(
     deviceUuid,
-    { range: range === "all" ? undefined : range },
+    eventsFilters,
     { page, page_size: DEFAULT_PAGE_SIZE }
   );
   const { data: charts, isLoading: isChartsLoading } = useDeviceCharts(id || "", chartGroupBy);
@@ -267,6 +282,16 @@ export default function SensorDetailPage() {
   const { selected, setSelected, visibleColumns } = useColumnVisibility(MOSQUITO_COLUMNS);
   const mosquitoCsvColumns = visibleColumns.map((c) => ({ header: c.header, accessor: c.csv }));
   const canExclude = useCanManageCluster().manages(device?.cluster_id) && !!device;
+  const sel = useRowSelection(mosquitoTableRows, (row) => row.eventId, () => canExclude, [page, eventsFilters]);
+  const [viewingEvent, setViewingEvent] = useState<MosquitoTableRow | null>(null);
+  const [exclusion, setExclusion] = useState<{ targets: ExclusionTarget[]; include: boolean } | null>(null);
+  const targetsOf = (list: MosquitoTableRow[]) => list.map((row) => ({ deviceUuid, rowId: row.eventId }));
+  const eventMenu = (row: MosquitoTableRow) => [
+    { label: "View details", icon: <Eye size={15} className="text-gray-500" />, onClick: () => setViewingEvent(row) },
+    ...(canExclude ? [row.excluded_at
+      ? { label: "Include", icon: <RotateCcw size={15} className="text-gray-500" />, onClick: () => setExclusion({ targets: targetsOf([row]), include: true }) }
+      : { label: "Exclude", icon: <Ban size={15} className="text-amber-600" />, onClick: () => setExclusion({ targets: targetsOf([row]), include: false }) }] : []),
+  ];
 
   const mapCenter: [number, number] = useMemo(
     () => {
@@ -278,6 +303,61 @@ export default function SensorDetailPage() {
     },
     [device]
   );
+
+  // Summary period. "all" uses the device's all-time count (no comparison is
+  // possible); the rest come from the dashboard totals scoped to this device,
+  // where the backend also works out the change vs the previous window.
+  const [summaryPeriod, setSummaryPeriod] = useState<DashboardGroupBy | "all" | "custom">("month");
+  const [summaryRange, setSummaryRange] = useState<DateRange>({ start: "", end: "" });
+  const customReady = summaryPeriod === "custom" && !!summaryRange.start && !!summaryRange.end;
+  const deviceNumId = device?.id;
+  const { data: periodTotals, isLoading: isPeriodLoading } = useDashboardTotals(
+    summaryPeriod === "all" || summaryPeriod === "custom" ? "month" : summaryPeriod, undefined, deviceNumId,
+    summaryPeriod !== "all" && (summaryPeriod !== "custom" || customReady) && deviceNumId !== undefined,
+    customReady ? { start: `${summaryRange.start}T00:00:00`, end: `${summaryRange.end}T23:59:59` } : null,
+  );
+  const countLoading = isLoading || (summaryPeriod !== "all" && isPeriodLoading);
+  const countValue = summaryPeriod === "all" ? device?.total_mosquito_count : periodTotals?.total_mosquito_count;
+
+  const reading = device?.latest_reading;
+  const skel = <Skeleton width={70} height={20} />;
+  const summaryCards: StatCard[] = [
+    {
+      title: summaryPeriod === "custom"
+        ? (customReady ? `Mosquito Count, ${formatRange(summaryRange)}` : "Mosquito Count, custom range")
+        : { all: "All-time Mosquito Count", day: "Mosquito Count Today", month: "Mosquito Count, Last Month", year: "Mosquito Count, Last Year" }[summaryPeriod],
+      value: countLoading ? <Skeleton width={90} height={28} /> : (countValue ?? 0).toLocaleString(),
+      change: summaryPeriod === "all" || countLoading ? undefined : periodTotals?.mosquito_count_change_pct,
+      changeLabel: summaryPeriod !== "all" && periodTotals && !countLoading ? previousLabel(periodTotals) : undefined,
+      icon: null, bgColor: "",
+    },
+    {
+      title: "Device",
+      value: isLoading ? skel : device?.is_active ? "Online" : "Offline",
+      valueClassName: device?.is_active ? "text-green-600" : "text-red-500",
+      description: "Data in the last 10 min",
+      icon: <Wifi className="text-sky-500" />, bgColor: "",
+    },
+    {
+      // Trap state is NOT connectivity: a switched-off trap can still report.
+      title: "Trap",
+      value: isLoading ? skel : !reading ? "No data" : reading.trap_status ? "ON" : "OFF",
+      valueClassName: !reading ? "text-gray-400" : reading.trap_status ? "text-green-600" : "text-red-500",
+      description: "From the latest reading",
+      icon: <Power className="text-violet-500" />, bgColor: "",
+    },
+    {
+      title: "Battery",
+      value: isLoading ? skel : formatReading(batteryVoltage(reading), "V"),
+      description: "Latest reading",
+      icon: <BatteryMedium className="text-amber-500" />, bgColor: "",
+    },
+    {
+      title: "Last Activity",
+      value: isLoading ? skel : formatTimestamp(device?.last_activity),
+      icon: <Clock className="text-primary" />, bgColor: "",
+    },
+  ];
 
   return (
     <div className="flex flex-col font-raleway gap-4 w-full ">
@@ -299,56 +379,10 @@ export default function SensorDetailPage() {
         </div>
 
 
-        {/* Connectivity and trap state are DIFFERENT things and must be shown
-            separately: a trap switched off can still be reporting fine, and a
-            device that died while switched on is not "online". */}
-        <div className="text-sm flex flex-row flex-wrap gap-x-5 gap-y-1 items-center">
-          {isLoading ? (
-            <Skeleton width={170} height={14} />
-          ) : (
-            <>
-              <span className="flex items-center gap-2">
-                <span className="text-gray-500">Device:</span>
-                <span
-                  className={`font-semibold ${
-                    device?.is_active ? "text-green-600" : "text-red-500"
-                  }`}
-                  title="Sent sensor data within the last 10 minutes"
-                >
-                  {device?.is_active ? "Online" : "Offline"}
-                </span>
-              </span>
-
-              <span className="flex items-center gap-2">
-                <span className="text-gray-500">Trap:</span>
-                <span
-                  className={`font-semibold ${
-                    !device?.latest_reading
-                      ? "text-gray-400"
-                      : device.latest_reading.trap_status
-                      ? "text-green-600"
-                      : "text-red-500"
-                  }`}
-                  title={device?.latest_reading
-                    ? `Physical on/off state from the most recent included reading (${formatTimestamp(device.latest_reading.timestamp)})`
-                    : "No included sensor reading yet"}
-                >
-                  {!device?.latest_reading
-                    ? "No data"
-                    : device.latest_reading.trap_status
-                    ? "ON"
-                    : "OFF"}
-                </span>
-              </span>
-
-              <DetectorWarning device={device} />
-            </>
-          )}
         </div>
-         
-        </div>
+
       {/* Map */}
-      <div className="relative w-full mt-2 rounded-2xl overflow-hidden border border-gray-200 bg-white shadow-sm">
+      <div className="relative w-full rounded-2xl overflow-hidden border border-gray-100 bg-white shadow-sm">
         <div className="h-[260px] sm:h-[400px] w-full">
           <MapWithNoSSR 
             position={mapCenter} 
@@ -365,73 +399,52 @@ export default function SensorDetailPage() {
       
 
       {/* Content */}
-      <div className="bg-white rounded-b-2xl rounded-t-xl border border-t-0 border-gray-200 shadow-sm p-4 sm:p-6">
-        {/* Tabs */}
-      <div className="flex overflow-x-auto px-1 pt-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab("readings")}
-          className={`px-5 py-3 font-raleway text-sm font-semibold shrink-0 whitespace-nowrap rounded-l-lg  transition ${
-            activeTab === "readings"
-              ? "bg-linear-to-r from-secondary to-primary text-white shadow-sm"
-              : "text-gray-500 bg-gray hover:text-gray-700 hover:bg-gray-50"
-          }`}
-        >
-          Current Readings
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("sensor-history")}
-          className={`px-5 py-3 font-raleway text-sm font-semibold shrink-0 whitespace-nowrap transition ${
-            activeTab === "sensor-history"
-              ? "bg-linear-to-r from-secondary to-primary text-white shadow-sm"
-              : "text-gray-500 bg-gray hover:text-gray-700 hover:bg-gray-50"
-          }`}
-        >
-          Sensor Readings
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("graphs")}
-          className={`px-5 py-3 font-raleway text-sm font-semibold shrink-0 whitespace-nowrap rounded-r-lg  transition ${
-            activeTab === "graphs"
-              ? "bg-linear-to-r from-secondary to-primary text-white shadow-sm"
-              : "text-gray-500 bg-gray  hover:text-gray-700 hover:bg-gray-50"
-          }`}
-        >
-          Graphs and Tables
-        </button>
-      </div>
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-6">
+        <PageTabs
+          className="mb-5"
+          label="Sensor details"
+          active={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { id: "summary", label: "Summary" },
+            { id: "readings", label: "Mosquito Events" },
+            { id: "sensor-history", label: "Sensor Readings" },
+            { id: "graphs", label: "Graphs" },
+            { id: "environment", label: "Environment" },
+          ]}
+        />
+        {activeTab === "summary" && (
+          <div className="mt-6">
+            <StatStrip plain cards={summaryCards} action={
+              <div className="flex items-center gap-3">
+                {!isLoading && <DetectorWarning device={device} />}
+                {summaryPeriod === "custom" && (
+                  <DateRangePicker label="Summary dates" placeholder="Pick dates" autoOpen={!customReady}
+                    value={summaryRange} onChange={setSummaryRange} />
+                )}
+                <select aria-label="Summary period" value={summaryPeriod}
+                  onChange={(e) => setSummaryPeriod(e.target.value as DashboardGroupBy | "all" | "custom")}
+                  className="control shrink-0 focus:outline-none focus:border-primary">
+                  <option value="day">Today</option>
+                  <option value="month">Last Month</option>
+                  <option value="year">Last Year</option>
+                  <option value="all">All time</option>
+                  <option value="custom">Custom range…</option>
+                </select>
+              </div>
+            } />
+          </div>
+        )}
+
         {activeTab === "readings" && (
           <div className="flex flex-col gap-6 mt-10">
             {/* Mosquito Species and Age Count */}
             <div>
-              <div className="flex flex-wrap items-center border-b border-gray pb-2 justify-between gap-4 mb-4">
+              <div className="flex flex-wrap items-center border-b border-gray-100 pb-4 justify-between gap-4 mb-4">
                 <div className="flex flex-wrap items-center gap-3 gap-y-2">
-                  <h2 className="text-lg font-raleway font-semibold text-gray-800">
+                  <h2 className="text-base font-raleway font-semibold text-gray-800">
                     Mosquito Events
                   </h2>
-                  {/* Two different scopes, so label both: the table is filtered
-                      to the selected range, while the device carries an
-                      all-time count. Showing only one made 0-vs-3 look wrong. */}
-                  {isEventsLoading ? (
-                    <Skeleton width={150} height={20} />
-                  ) : (
-                    <>
-                      <span
-                        className="text-xs font-semibold px-2 py-1 rounded-full bg-primary/10 text-primary"
-                        title="Events listed for the selected range, including any excluded from analysis"
-                      >
-                        {eventsPage.total} in range (incl. excluded)
-                      </span>
-                      <span
-                        className="text-xs font-semibold px-2 py-1 rounded-full bg-gray-100 text-gray-500"
-                        title="Total ever recorded by this device, ignoring the range filter (excluded detections not counted)"
-                      >
-                        {device?.total_mosquito_count ?? 0} all-time (excl. excluded)
-                      </span>
-                    </>
-                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-3 gap-y-2">
                   <ColumnVisibilityDropdown
@@ -448,34 +461,50 @@ export default function SensorDetailPage() {
                     disabled={isEventsLoading}
                     fetchAllRows={(onProgress) =>
                       fetchAllPages<MosquitoEvent>(
-                        (p) => getMosquitoEventsByDeviceUuid(deviceUuid, { range: range === "all" ? undefined : range }, p),
+                        (p) => getMosquitoEventsByDeviceUuid(deviceUuid, eventsFilters, p),
                         onProgress
                       ).then(eventsToRows)
                     }
                   />
+                  {range === "custom" && (
+                    <DateRangePicker label="Events dates" placeholder="Pick dates" autoOpen={!eventsCustom}
+                      value={eventsRange} onChange={setEventsRange} />
+                  )}
                   <select aria-label="Time range"
                     value={range}
-                    onChange={(e) => setRange(e.target.value as MosquitoRange | "all")}
-                    className="border border-gray-200 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-0  text-gray-700 bg-white y focus:border-primary outline-none"
+                    onChange={(e) => setRange(e.target.value as MosquitoRange | "all" | "custom")}
+                    className="control focus:outline-none focus:border-primary"
                   >
                     <option value="hour">Hour</option>
                     <option value="day">Day</option>
                     <option value="week">Week</option>
                     <option value="month">Month</option>
                     <option value="all">All time</option>
+                    <option value="custom">Custom range…</option>
                   </select>
                 </div>
               </div>
-              <div className="overflow-x-auto rounded-xl border border-secondary/15 ">
-                <table className="w-full text-left border-collapse border-secondary/15  font-raleway">
-                  <thead className="bg-[#DAE3F8]/30">
-                    <tr className="text-gray-700 text-sm">
+              <SelectionBar count={sel.selectedRows.length}
+                excludable={sel.selectedRows.filter((row) => !row.excluded_at).length}
+                includable={sel.selectedRows.filter((row) => row.excluded_at).length}
+                onExclude={() => setExclusion({ targets: targetsOf(sel.selectedRows.filter((row) => !row.excluded_at)), include: false })}
+                onInclude={() => setExclusion({ targets: targetsOf(sel.selectedRows.filter((row) => row.excluded_at)), include: true })}
+                onClear={sel.clear} />
+              <div className="overflow-x-auto rounded-xl border border-gray-100 mt-4">
+                <table className="w-full text-left border-collapse whitespace-nowrap font-raleway">
+                  <thead className="bg-gray-50">
+                    <tr className="text-[13px] text-gray-700 uppercase tracking-wide">
+                      {canExclude && (
+                        <th className="pl-4 pr-1 py-3 w-8">
+                          <SelectBox label="Select all rows on this page" checked={sel.all} indeterminate={sel.some} onChange={sel.toggleAll} disabled={isEventsLoading} />
+                        </th>
+                      )}
                       {visibleColumns.map((c) => (
-                        <th key={c.header} className={`px-5 py-4 font-semibold ${c.thClass ?? ""}`}>
+                        <th key={c.header} className={`px-4 py-3 font-bold ${c.thClass ?? ""}`}>
                           {c.header}
                         </th>
                       ))}
-                      {canExclude && <th className="px-5 py-4 font-semibold text-right">Actions</th>}
+                      <th className="px-4 py-3 font-bold text-right"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody className="bg-white">
@@ -483,37 +512,41 @@ export default function SensorDetailPage() {
                       ? Array.from({ length: 6 }).map((_, i) => (
                           <tr
                             key={i}
-                            className="border-t border-secondary/15 text-sm even:bg-[#F2F5FA]/30"
+                            className="border-t border-gray-100 text-sm"
                           >
+                            {canExclude && <td />}
                             {visibleColumns.map((c) => (
-                              <td key={c.header} className={c.tdClass ?? "px-5 py-4"}>
+                              <td key={c.header} className={c.tdClass ?? "px-4 py-3"}>
                                 <Skeleton width={100} height={14} />
                               </td>
                             ))}
-                            {canExclude && <td />}
+                            <td />
                           </tr>
                         ))
                       : mosquitoTableRows.map((row, index) => (
                           <tr
                             key={`${row.eventId}-${index}`}
                             title={exclusionTitle(row)}
-                            className="border-t  border-secondary/15  text-sm even:bg-[#F2F5FA]/30"
+                            className={`border-t border-gray-100 text-sm hover:bg-gray-50/60 ${sel.isSelected(row) ? "bg-primary/5" : ""}`}
                           >
+                            {canExclude && (
+                              <td className="pl-4 pr-1 py-3">
+                                <SelectBox label={`Select detection ${formatTimestamp(row.iso)}`} checked={sel.isSelected(row)} onChange={() => sel.toggle(row)} />
+                              </td>
+                            )}
                             {visibleColumns.map((c) => (
-                              <td key={c.header} className={`${c.tdClass ?? "px-5 py-4"} ${excludedCellClass(row)}`}>
+                              <td key={c.header} className={`${c.tdClass ?? "px-4 py-3"} ${excludedCellClass(row)}`}>
                                 {c.cell(row)}
                               </td>
                             ))}
-                            {canExclude && (
-                              <td className="px-5 py-3 text-right">
-                                <ExclusionControl kind="mosquito-events" deviceUuid={deviceUuid} rowId={row.eventId} excluded={!!row.excluded_at} />
-                              </td>
-                            )}
+                            <td className="px-3 py-1.5 text-right">
+                              <RowMenu label={`Actions for detection ${formatTimestamp(row.iso)}`} items={eventMenu(row)} />
+                            </td>
                           </tr>
                         ))}
                     {!isEventsLoading && mosquitoTableRows.length === 0 && (
                       <tr className="border-t border-secondary/15 text-sm">
-                        <td className="px-5 py-6 text-gray-500 text-center" colSpan={visibleColumns.length + (canExclude ? 1 : 0)}>
+                        <td className="px-4 py-6 text-gray-500 whitespace-normal text-center" colSpan={visibleColumns.length + 1 + (canExclude ? 1 : 0)}>
                           {(device?.total_mosquito_count ?? 0) > 0
                             ? "No mosquito events in the selected range — try a wider range or All time."
                             : "No mosquito events for this device yet."}
@@ -523,6 +556,16 @@ export default function SensorDetailPage() {
                   </tbody>
                 </table>
               </div>
+              <DetectionDetail event={viewingEvent?.event ?? null} deviceName={device?.name} onClose={() => setViewingEvent(null)}
+                action={viewingEvent && canExclude ? (
+                  <button type="button" onClick={() => { setExclusion({ targets: targetsOf([viewingEvent]), include: !!viewingEvent.excluded_at }); setViewingEvent(null); }}
+                    className="px-4 py-2 text-sm font-medium rounded-lg border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100">
+                    {viewingEvent.excluded_at ? "Include" : "Exclude"}
+                  </button>
+                ) : undefined} />
+              {/* Always mounted, toggled by `open`: mounting it already open breaks under React's dev double-mount. */}
+              <ExclusionModal kind="mosquito-events" open={!!exclusion} targets={exclusion?.targets ?? []} include={exclusion?.include ?? false}
+                onClose={() => setExclusion(null)} onSuccess={sel.clear} />
               <Pagination
                 page={eventsPage.page}
                 totalPages={eventsPage.total_pages}
@@ -533,49 +576,35 @@ export default function SensorDetailPage() {
               />
             </div>
 
-            {/* Environmental sensor cards — the newest INCLUDED reading
-                (excluded readings are never shown as current values). */}
-            <p className="text-xs text-gray-500 -mb-3">
-              {device?.latest_reading
-                ? `Most recent included reading: ${formatTimestamp(device.latest_reading.timestamp)}`
+          </div>
+        )}
+
+        {activeTab === "environment" && (
+          <div className="flex flex-col gap-4 mt-10">
+            {/* The newest INCLUDED reading: excluded readings are never shown
+                as current values. */}
+            <p className="text-xs text-gray-500">
+              {reading
+                ? `Most recent included reading: ${formatTimestamp(reading.timestamp)}`
                 : "No included sensor readings yet."}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <SensorMetricCard
-                title="Temperature"
-                icon={temperatureIcon.src}
-                iconBg="rgba(21, 101, 192, 0.15)"
-                lines={[
-                  { label: "external", value: formatReading(externalTemp(device?.latest_reading), "°C") },
-                  { label: "Internal", value: formatReading(internalTemp(device?.latest_reading), "°C") },
-                ]}
-              />
-              <SensorMetricCard
-                title="Humidity"
-                icon={humidityIcon.src}
-                iconBg="rgba(21, 101, 192, 0.15)"
-                lines={[
-                  { label: "external", value: formatReading(externalHumidity(device?.latest_reading), "%") },
-                  { label: "Internal", value: formatReading(internalHumidity(device?.latest_reading), "%") },
-                ]}
-              />
-              <SensorMetricCard
-                title="Pressure"
-                icon={pressureIcon.src}
-                iconBg="rgba(21, 101, 192, 0.15)"
-                lines={[
-                  { label: "external", value: formatReading(externalPressure(device?.latest_reading), "hPa") },
-                  { label: "Internal", value: formatReading(internalPressure(device?.latest_reading), "hPa") },
-                ]}
-              />
-              <SensorMetricCard
-                title="Battery"
-                icon={batteryIcon.src}
-                iconBg="rgba(251, 191, 36, 0.2)"
-                lines={[{ label: "Reading", value: formatReading(batteryVoltage(device?.latest_reading), "V") }]}
-              />
+              <SensorMetricCard title="Temperature" icon={temperatureIcon.src} iconBg="rgba(21, 101, 192, 0.15)" lines={[
+                { label: "External", value: formatReading(externalTemp(reading), "°C") },
+                { label: "Internal", value: formatReading(internalTemp(reading), "°C") },
+              ]} />
+              <SensorMetricCard title="Humidity" icon={humidityIcon.src} iconBg="rgba(21, 101, 192, 0.15)" lines={[
+                { label: "External", value: formatReading(externalHumidity(reading), "%") },
+                { label: "Internal", value: formatReading(internalHumidity(reading), "%") },
+              ]} />
+              <SensorMetricCard title="Pressure" icon={pressureIcon.src} iconBg="rgba(21, 101, 192, 0.15)" lines={[
+                { label: "External", value: formatReading(externalPressure(reading), "hPa") },
+                { label: "Internal", value: formatReading(internalPressure(reading), "hPa") },
+              ]} />
+              <SensorMetricCard title="Battery" icon={batteryIcon.src} iconBg="rgba(251, 191, 36, 0.2)" lines={[
+                { label: "Reading", value: formatReading(batteryVoltage(reading), "V") },
+              ]} />
             </div>
-
           </div>
         )}
 
@@ -592,57 +621,7 @@ export default function SensorDetailPage() {
         )}
 
         {activeTab === "graphs" && (
-          <div className="py-8 gap-10 flex flex-col font-raleway">
-            <MosquitoCountChart
-              data={charts?.mosquito_count?.data}
-              groupBy={chartGroupBy}
-              onGroupByChange={setChartGroupBy}
-              isLoading={isChartsLoading}
-            />
-            <MosquitoTrendChart
-              data={charts?.mosquito_trend?.data}
-              seriesKeys={charts?.mosquito_trend?.series_keys}
-              groupBy={chartGroupBy}
-              onGroupByChange={setChartGroupBy}
-              isLoading={isChartsLoading}
-            />
-            <MosquitoGenderChart
-              data={charts?.mosquito_gender?.data}
-              groupBy={chartGroupBy}
-              onGroupByChange={setChartGroupBy}
-              isLoading={isChartsLoading}
-            />
-            <ActiveStatusTrendChart
-              data={charts?.sensor_status?.data}
-              groupBy={chartGroupBy}
-              onGroupByChange={setChartGroupBy}
-              isLoading={isChartsLoading}
-            />
-            <TemperatureTrendChart
-              data={charts?.temperature?.data}
-              groupBy={chartGroupBy}
-              onGroupByChange={setChartGroupBy}
-              isLoading={isChartsLoading}
-            />
-            <HumidityTrendChart
-              data={charts?.humidity?.data}
-              groupBy={chartGroupBy}
-              onGroupByChange={setChartGroupBy}
-              isLoading={isChartsLoading}
-            />
-            <PressureTrendChart
-              data={charts?.pressure?.data}
-              groupBy={chartGroupBy}
-              onGroupByChange={setChartGroupBy}
-              isLoading={isChartsLoading}
-            />
-            <BatteryTrendChart
-              data={charts?.battery?.data}
-              groupBy={chartGroupBy}
-              onGroupByChange={setChartGroupBy}
-              isLoading={isChartsLoading}
-            />
-          </div>
+          <DeviceCharts deviceId={device?.id} charts={charts} groupBy={chartGroupBy} onGroupByChange={setChartGroupBy} isLoading={isChartsLoading} />
         )}
       </div>
     </div>

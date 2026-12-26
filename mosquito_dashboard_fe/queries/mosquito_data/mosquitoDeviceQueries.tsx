@@ -7,6 +7,7 @@ export type MosquitoEvent = Partial<Exclusion> & Partial<UploadTiming> & {
 	timestamp: string;
 	device_id?: number;
 	device_uuid?: string;
+	device_name?: string | null;
 	cluster_id?: number | null;
 	count?: number;
 	individual_readings?: MosquitoIndividualReading[];
@@ -42,6 +43,8 @@ export async function getMosquitoEventsByDeviceUuid(
 	if (!deviceUuid) return { items: [], total: 0, page: 1, page_size: DEFAULT_PAGE_SIZE, total_pages: 0 };
 
 	const params = new URLSearchParams();
+	if (filters?.start_date) params.set("start_date", filters.start_date);
+	if (filters?.end_date) params.set("end_date", filters.end_date);
 	if (filters?.range) {
 		params.set("range", filters.range);
 	}
@@ -77,6 +80,9 @@ export type MosquitoRange = "hour" | "day" | "week" | "month";
 
 export type GetMosquitoEventsByDeviceUuidFilters = {
 	range?: MosquitoRange;
+	/** Custom window (naive ISO); the backend ignores `range` when given. */
+	start_date?: string;
+	end_date?: string;
 };
 
 export async function getAllMosquitoEvents(

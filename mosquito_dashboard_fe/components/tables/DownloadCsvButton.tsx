@@ -14,6 +14,7 @@ interface DownloadButtonProps<T> {
   /** Heading printed at the top of the PDF; defaults to the label. */
   title?: string;
   className?: string;
+  /** Dashboard toolbar size (see the `control` utility). */
   /** Paged tables: loads the WHOLE filtered result on download (CSV and PDF),
    * so the export isn't just the page on screen. Omit when `rows` is already complete. */
   fetchAllRows?: (onProgress: (loaded: number, total: number) => void) => Promise<T[]>;
@@ -83,9 +84,9 @@ export default function DownloadCsvButton<T>({
         disabled={isDisabled}
         title={rows.length === 0 ? "No data to export" : label}
         aria-busy={progress !== null}
-        className="flex items-center gap-2 px-4 py-2 rounded-lg border border-secondary/20 bg-white text-sm font-raleway font-semibold text-primary transition-colors hover:bg-primary/5 disabled:opacity-40 disabled:cursor-not-allowed"
+        className="control font-raleway font-semibold text-primary transition-colors hover:bg-primary/5 disabled:opacity-40 disabled:cursor-not-allowed"
       >
-        <Download size={16} />
+        <Download size={14} />
         {progress
           ? `Exporting ${progress.loaded.toLocaleString()}${progress.total ? ` of ${progress.total.toLocaleString()}` : ""}…`
           : failed

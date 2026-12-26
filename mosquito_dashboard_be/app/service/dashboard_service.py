@@ -220,20 +220,40 @@ class DashboardService:
     ) -> DashboardTotals:
         total_devices = len(all_devices)
 
-        # Total mosquito count within the window
-        total_mosquito_count = 0
-        if device_ids:
-            result = (
+        def count_between(start: datetime, end: datetime, end_inclusive: bool) -> int:
+            if not device_ids:
+                return 0
+            upper = MosquitoEvent.timestamp <= end if end_inclusive else MosquitoEvent.timestamp < end
+            return (
                 self.session.query(func.coalesce(func.sum(MosquitoEvent.count), 0))
                 .filter(
                     MosquitoEvent.device_id.in_(device_ids),
-                    MosquitoEvent.timestamp >= window_start,
-                    MosquitoEvent.timestamp <= window_end,
+                    MosquitoEvent.timestamp >= start,
+                    upper,
                     ANALYSIS_MOSQUITO_EVENT,
                 )
                 .scalar()
-            )
-            total_mosquito_count = result or 0
+            ) or 0
+
+        # Total mosquito count within the window, and in the equally long window
+        # just before it (end-exclusive, so no event is counted in both).
+        total_mosquito_count = count_between(window_start, window_end, True)
+        previous_start = window_start - (window_end - window_start)
+        previous_mosquito_count = count_between(previous_start, window_start, False)
+        # Only compare when these devices were already reporting for the whole
+        # previous window: a window that predates the first live event would
+        # show a false rise. And no percentage against zero ("+∞%").
+        first_event = (
+            self.session.query(func.min(MosquitoEvent.timestamp))
+            .filter(MosquitoEvent.device_id.in_(device_ids), ANALYSIS_MOSQUITO_EVENT)
+            .scalar()
+            if device_ids else None
+        )
+        mosquito_count_change_pct = (
+            round((total_mosquito_count - previous_mosquito_count) / previous_mosquito_count * 100, 1)
+            if previous_mosquito_count and first_event is not None and first_event <= previous_start
+            else None
+        )
 
         # Active devices = had ≥1 LIVE mosquito event OR sensor reading in the window
         # (test-mode traffic keeps a device online but doesn't make it "active")
@@ -297,6 +317,8 @@ class DashboardService:
 
         return DashboardTotals(
             total_mosquito_count=total_mosquito_count,
+            previous_mosquito_count=previous_mosquito_count,
+            mosquito_count_change_pct=mosquito_count_change_pct,
             active_devices=active_devices,
             inactive_devices=inactive_devices,
             total_devices=total_devices,

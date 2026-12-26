@@ -1,6 +1,6 @@
 import { apiFetch } from "@/api/base";
 import { appendPagination, type PaginationParams, type Paginated } from "@/lib/pagination";
-import type { Device, SensorReadingWithDevice } from "@/types/api";
+import type { Device, SensorReadingCorrection, SensorReadingWithDevice } from "@/types/api";
 
 export type GetDevicesFilters = {
     name?: string;
@@ -11,6 +11,8 @@ export type GetDevicesFilters = {
     max_mosquito_count?: number;
     min_mosquito_count?: number;
     created_after?: string;
+    /** Exclusive upper bound (ISO date-time). */
+    created_before?: string;
     longitude?: number;
     latitude?: number;
     /** A single cluster id, or several to match devices in any of them. */
@@ -28,6 +30,7 @@ export async function getDevices(filters?: GetDevicesFilters, pagination?: Pagin
     if (typeof filters?.max_mosquito_count === "number") params.set("max_mosquito_count", String(filters.max_mosquito_count));
     if (typeof filters?.min_mosquito_count === "number") params.set("min_mosquito_count", String(filters.min_mosquito_count));
     if (filters?.created_after) params.set("created_after", filters.created_after);
+    if (filters?.created_before) params.set("created_before", filters.created_before);
     if (typeof filters?.longitude === "number") params.set("longitude", String(filters.longitude));
     if (typeof filters?.latitude === "number") params.set("latitude", String(filters.latitude));
     if (Array.isArray(filters?.cluster_id)) {
@@ -125,4 +128,9 @@ export type UnregisteredSighting = {
 
 export async function getUnregisteredSightings(): Promise<Paginated<UnregisteredSighting>> {
   return apiFetch("/devices/unregistered?page=1&page_size=50");
+}
+
+/** Correction history of one reading, oldest first (admins who manage it). */
+export async function getSensorReadingCorrections(deviceUuid: string, readingId: number): Promise<SensorReadingCorrection[]> {
+    return apiFetch(`/devices/uuid/${encodeURIComponent(deviceUuid)}/sensor-readings/${readingId}/corrections`);
 }

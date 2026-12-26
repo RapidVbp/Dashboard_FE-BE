@@ -1,8 +1,8 @@
 "use client"
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { Grid3X3, Search, X } from 'lucide-react'
-import Link from 'next/link'
+import { Search, X } from 'lucide-react'
+import AddUserModal from '@/components/users/AddUserModal'
 import UsersTable, { type UserRow } from '@/components/tables/UsersTable'
 import { useUsers } from '@/hooks/user'
 import Pagination from '@/components/Pagination'
@@ -10,8 +10,9 @@ import { resolvePage, fetchAllPages, DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { getUsers } from '@/queries/user/userQueries'
 
 const ROLE_LABELS: Record<string, string> = { USER: 'User', ADMIN: 'Admin', SUPER_ADMIN: 'Super Admin' }
-const STATUS_LABELS: Record<string, string> = { APPROVED: 'Approved', PENDING: 'Pending', REJECTED: 'Rejected' }
-const SELECT_CLASS = 'border border-gray bg-white text-sm rounded-lg px-3 py-2.5 focus:outline-none focus:border-primary'
+// REMOVED isn't an approval status: it lists users whose access was removed (active=false).
+const STATUS_LABELS: Record<string, string> = { APPROVED: 'Approved', PENDING: 'Pending', REJECTED: 'Rejected', REMOVED: 'Access removed' }
+const FIELD = 'h-9 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:border-primary'
 
 function UsersPage() {
   const [page, setPage] = useState(1)
@@ -19,6 +20,7 @@ function UsersPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [role, setRole] = useState('')
   const [approvalStatus, setApprovalStatus] = useState('')
+  const [adding, setAdding] = useState(false)
 
   // The search hits the API, so debounce keystrokes (same as the devices page).
   useEffect(() => {
@@ -29,7 +31,8 @@ function UsersPage() {
   const filters = useMemo(() => ({
     search: debouncedSearch || undefined,
     role: role || undefined,
-    approval_status: approvalStatus || undefined,
+    approval_status: approvalStatus && approvalStatus !== 'REMOVED' ? approvalStatus : undefined,
+    active: approvalStatus === 'REMOVED' ? false : undefined,
   }), [debouncedSearch, role, approvalStatus])
 
   // Back to page 1 whenever the filters change (render-phase reset).
@@ -53,85 +56,69 @@ function UsersPage() {
     setApprovalStatus('')
   }
 
+  const toolbar = (
+    <div className='flex flex-col gap-3'>
+      <div className='flex flex-wrap items-center gap-2'>
+        <label className='relative flex items-center w-full sm:w-[420px]'>
+          <span className='sr-only'>Search users</span>
+          <Search size={16} strokeWidth={1.75} className='absolute left-3 text-gray-400' aria-hidden="true" />
+          <input type='search' value={searchValue} onChange={(e) => setSearchValue(e.target.value)}
+            placeholder='Search by name or email…'
+            className={`${FIELD} w-full pl-9 pr-3 placeholder:text-gray-400`} />
+        </label>
+        <div className='flex items-center gap-2 sm:ml-auto'>
+          <select value={role} onChange={(e) => setRole(e.target.value)} aria-label='Filter by role' className={`${FIELD} px-3`}>
+            <option value=''>All roles</option>
+            {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <select value={approvalStatus} onChange={(e) => setApprovalStatus(e.target.value)} aria-label='Filter by approval status' className={`${FIELD} px-3`}>
+            <option value=''>All statuses</option>
+            {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+      </div>
+      {activeChips.length > 0 && (
+        <div className='flex flex-wrap items-center justify-end gap-2'>
+          {activeChips.map((chip) => (
+            <span key={chip.key} className='flex items-center gap-1.5 bg-primary/5 text-primary text-xs font-medium rounded-full pl-2.5 pr-1.5 py-1'>
+              {chip.label}
+              <button type="button" onClick={chip.clear} aria-label={`Clear ${chip.key} filter`} className='p-0.5 rounded-full hover:bg-primary/10'>
+                <X size={13} strokeWidth={1.75} />
+              </button>
+            </span>
+          ))}
+          <button type="button" onClick={clearAll} className='text-xs font-medium text-primary hover:underline px-1'>Clear all</button>
+        </div>
+      )}
+    </div>
+  )
+
   return (
-    <div className='w-full h-full flex flex-col bg-white font-raleway rounded-lg py-6 px-4 sm:py-8 sm:px-8'>
+    <div className='w-full font-raleway flex flex-col gap-6'>
       <h1 id="page-title" className="sr-only">Users</h1>
-        <div className='flex flex-col sm:flex-row sm:justify-between gap-4'>
-          <div className='flex flex-row flex-wrap gap-4 sm:gap-7 items-center w-full sm:w-auto'>
-
-              <div className='border border-gray-300 rounded-lg p-1 shrink-0'>
-                  <Grid3X3 strokeWidth={1.5} size={20} />
-              </div>
-
-              <div className='relative w-full sm:w-[350px] text-sm'>
-                  <Search strokeWidth={1.5} size={20} className='absolute left-1 top-1/2 -translate-y-1/2 text-gray-500' />
-                  <input aria-label="Search users"
-                      type='search'
-                      value={searchValue}
-                      onChange={(e) => setSearchValue(e.target.value)}
-                      placeholder='Search by name or email...'
-                      className='w-full py-2.5 pr-3 pl-8 border border-gray bg-[#D0CECE]/20 focus:ring-0 placeholder:text-sm text-sm focus:border-primary focus:outline-none rounded-lg'
-                  />
-              </div>
-
-              <select value={role} onChange={(e) => setRole(e.target.value)} aria-label='Filter by role' className={SELECT_CLASS}>
-                  <option value=''>All roles</option>
-                  {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-
-              <select value={approvalStatus} onChange={(e) => setApprovalStatus(e.target.value)} aria-label='Filter by approval status' className={SELECT_CLASS}>
-                  <option value=''>All statuses</option>
-                  {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-          </div>
-
-          <div>
-              <Link href="/users/add" className='bg-primary text-sm py-2 px-4 text-white font-medium rounded-md hover:bg-primary/90 transition-colors'>
-                  Add New User
-              </Link>
-          </div>
-        </div>
-
-        <div className='flex flex-col gap-2'>
-            <div className='flex flex-row gap-2 items-center mt-2'>
-                <span className='text-sm font-medium'>Filter</span>
-                <span className='text-sm'>{activeChips.length}</span>
-                <span className='text-sm text-secondary/30'>|</span>
-                <button type='button' onClick={clearAll} className='py-1 text-secondary hover:underline text-sm font-medium'>
-                  Clear all
-                </button>
-            </div>
-        </div>
-
-        {activeChips.length > 0 && (
-          <div className='flex flex-row flex-wrap gap-2 items-center mt-3'>
-            {activeChips.map((chip) => (
-              <div key={chip.key} className='flex flex-row gap-2 items-center bg-[#3C2178]/5 px-2 rounded-lg py-1'>
-                <span className='text-sm font-medium text-secondary'>{chip.label}</span>
-                <button type='button' onClick={chip.clear} className='p-1.5 -m-1.5' aria-label={`Clear ${chip.key} filter`}>
-                  <X size={16} strokeWidth={1.5} className='text-gray-500' />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div>
-            <UsersTable
-              data={usersPage.items}
-              isLoading={isLoading}
-              fetchAllRows={(onProgress) => fetchAllPages<UserRow>((p) => getUsers(p, filters), onProgress)}
-            />
-            <Pagination
-              page={usersPage.page}
-              totalPages={usersPage.total_pages}
-              total={usersPage.total}
-              pageSize={usersPage.page_size}
-              onPageChange={setPage}
-              isLoading={isLoading}
-            />
-        </div>
-
+      <UsersTable
+        data={usersPage.items}
+        isLoading={isLoading}
+        fetchAllRows={(onProgress) => fetchAllPages<UserRow>((p) => getUsers(p, filters), onProgress)}
+        toolbar={toolbar}
+        headerAction={
+          <button type='button' onClick={() => setAdding(true)}
+            className='h-8 inline-flex items-center px-3 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary/90'>
+            Add New User
+          </button>
+        }
+        footer={
+          <Pagination
+            page={usersPage.page}
+            totalPages={usersPage.total_pages}
+            total={usersPage.total}
+            pageSize={usersPage.page_size}
+            onPageChange={setPage}
+            isLoading={isLoading}
+          />
+        }
+      />
+      <AddUserModal open={adding} onClose={() => setAdding(false)} />
     </div>
   )
 }

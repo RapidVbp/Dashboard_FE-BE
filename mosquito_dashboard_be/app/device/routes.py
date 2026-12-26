@@ -7,7 +7,7 @@ from app.device.schema import (
     MosquitoEventPayload, SensorDataPayload, SensorDataResponse,
     SensorReadingWithDeviceResponse, UnregisteredSightingResponse,
     MosquitoIndividualPayload, MosquitoIndividualResponse, MosquitoEventResponse,
-    ExclusionRequest,
+    ExclusionRequest, SensorReadingCorrectionRequest, SensorReadingCorrectionResponse,
 )
 from app.device.chart_schema import DeviceChartsResponse
 from app.audit.models import AuditAction
@@ -24,7 +24,6 @@ from app.core.security.permissions import (
 from app.service.device_service import DeviceService
 from app.service.device_cluster_service import DeviceClusterService
 from app.service.device_chart_service import DeviceChartService
-from app.service.email_service import send_researcher_request_email
 from fastapi import status
 from datetime import datetime, timezone
 from typing import Optional, List
@@ -64,6 +63,7 @@ def get_devices(
     max_mosquito_count: Optional[int] = Query(default=None),
     min_mosquito_count: Optional[int] = Query(default=None),
     created_after: Optional[datetime] = Query(default=None),
+    created_before: Optional[datetime] = Query(default=None, description="Created strictly before this time"),
     longitude: Optional[float] = Query(default=None),
     latitude: Optional[float] = Query(default=None),
     cluster_id: Optional[List[int]] = Query(default=None, description="Repeatable: matches devices in any of the given clusters"),
@@ -78,7 +78,7 @@ def get_devices(
             name=name, region=region,
             device_uuid=device_uuid, search=search,
             max_mosquito_count=max_mosquito_count, min_mosquito_count=min_mosquito_count,
-            created_after=created_after, longitude=longitude,
+            created_after=created_after, created_before=created_before, longitude=longitude,
             latitude=latitude, cluster_id=cluster_id,
             trap_status=trap_status,
             allowed_cluster_ids=allowed,
@@ -175,9 +175,11 @@ def update_cluster(cluster_id: int, cluster_data: DeviceClusterUpdate, session: 
 def delete_cluster(cluster_id: int, session: Session = Depends(get_db),
                    current_user: UserResponse = Depends(require_super_admin)):
     try:
-        DeviceClusterService(session).delete_cluster(cluster_id)
+        name = DeviceClusterService(session).delete_cluster(cluster_id)
+        # The row is gone afterwards, so record which cluster it was.
         audit(session, AuditAction.CLUSTER_DELETED, actor_user_id=current_user.id,
-              actor_email=current_user.email, target_type="cluster", target_id=cluster_id)
+              actor_email=current_user.email, target_type="cluster", target_id=cluster_id,
+              detail={"name": name})
     except Exception as e:
         raise e
 
@@ -325,6 +327,31 @@ def include_sensor_reading(device_uuid: str, reading_id: int, session: Session =
                           None, AuditAction.SENSOR_READING_INCLUDED, "sensor_reading")
 
 
+# ── Corrections (change a sensor value; the value as received is kept) ──────
+# Same who/scope as exclusion. 409 when nothing would change.
+
+@router.post("/uuid/{device_uuid}/sensor-readings/{reading_id}/corrections", response_model=SensorDataResponse)
+def correct_sensor_reading(device_uuid: str, reading_id: int, body: SensorReadingCorrectionRequest,
+                           session: Session = Depends(get_db),
+                           current_user: UserResponse = Depends(require_admin)):
+    item, changed = DeviceService(session).correct_sensor_reading(
+        device_uuid, reading_id, body, current_user, allowed_cluster_ids=managed_cluster_ids(current_user))
+    audit(session, AuditAction.SENSOR_READING_CORRECTED, actor_user_id=current_user.id,
+          actor_email=current_user.email, target_type="sensor_reading", target_id=reading_id,
+          detail={"device_uuid": device_uuid, "reason": body.reason, "changes": changed,
+                  **({"reverted": body.revert} if body.revert else {})})
+    return item
+
+
+@router.get("/uuid/{device_uuid}/sensor-readings/{reading_id}/corrections",
+            response_model=List[SensorReadingCorrectionResponse])
+def list_sensor_reading_corrections(device_uuid: str, reading_id: int, session: Session = Depends(get_db),
+                                    current_user: UserResponse = Depends(require_admin)):
+    # Who corrected is shown only to those who manage the device (like excluded_by_name).
+    return DeviceService(session).get_sensor_reading_corrections(
+        device_uuid, reading_id, allowed_cluster_ids=managed_cluster_ids(current_user))
+
+
 @router.patch("/uuid/{device_uuid}/mosquito-events/{event_id}/exclude", response_model=MosquitoEventResponse)
 def exclude_mosquito_event(device_uuid: str, event_id: int, body: ExclusionRequest,
                            session: Session = Depends(get_db),
@@ -355,7 +382,7 @@ def delete_mosquito_event(device_uuid: str, event_id: int, session: Session = De
         raise e
 
 
-# ── Unregistered sightings (TODO.md §1) ──────────────────────────────────────
+# ── Unregistered sightings (API_CHANGES.md §14) ──────────────────────────────────────
 # Registered BEFORE the /{device_id} routes: "unregistered" must never be
 # swallowed by the int path parameter (it would 422, not fall through).
 

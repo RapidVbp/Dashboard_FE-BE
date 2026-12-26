@@ -6,6 +6,8 @@ export type GetUsersFilters = {
     search?: string;
     role?: string;
     approval_status?: string;
+    /** false → only users whose access was removed. */
+    active?: boolean;
 };
 
 export async function getUsers(pagination?: PaginationParams, filters?: GetUsersFilters) {
@@ -13,6 +15,7 @@ export async function getUsers(pagination?: PaginationParams, filters?: GetUsers
     if (filters?.search) params.set("search", filters.search);
     if (filters?.role) params.set("role", filters.role);
     if (filters?.approval_status) params.set("approval_status", filters.approval_status);
+    if (filters?.active === false) params.set("active", "false");
     appendPagination(params, pagination);
     const query = params.toString();
     // /auth/users now requires authentication, so send the token (skipAuth=false)

@@ -11,6 +11,8 @@ export type ApiKeyRow = {
     revoked_at: string | null;
     last_used_at: string | null;
     total_requests: number;
+    /** null = every cluster the owner can see. */
+    cluster_ids?: number[] | null;
     /** Present only in the super-admin "all keys" listing. */
     owner_email?: string | null;
     revoked_by_email?: string | null;

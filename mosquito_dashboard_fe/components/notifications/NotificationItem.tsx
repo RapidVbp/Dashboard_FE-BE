@@ -11,6 +11,8 @@ import {
   Cpu,
   Droplets,
   FlaskConical,
+  Mic,
+  MicOff,
   Settings2,
   Thermometer,
   UserPlus,
@@ -48,6 +50,8 @@ const ICON_HINTS: Record<string, React.ReactNode> = {
   "flask-conical": <FlaskConical size={16} strokeWidth={2} />,
   boxes: <Boxes size={16} strokeWidth={2} />,
   "alert-triangle": <AlertTriangle size={16} strokeWidth={2} />,
+  "mic-off": <MicOff size={16} strokeWidth={2} />,
+  mic: <Mic size={16} strokeWidth={2} />,
 };
 
 const SEVERITY_CLASSES: Record<NotificationSeverity, string> = {

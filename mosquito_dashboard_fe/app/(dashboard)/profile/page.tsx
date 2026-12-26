@@ -1,21 +1,30 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
-import { KeyRound, Mail, MapPin, Shield, UserRound } from "lucide-react";
+import React, { Suspense, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Check, KeyRound, Mail, MapPin, Shield, UserRound } from "lucide-react";
 import Skeleton from "react-loading-skeleton";
 import { useChangePassword, useCurrentUser, useUpdateProfile } from "@/hooks/authentication";
 import { useAuthStore } from "@/store/authStore";
 import "react-loading-skeleton/dist/skeleton.css";
 
 // Mirrors the registration/reset policy so errors surface before the request.
+// Also drives the live checklist under "New password".
+const PASSWORD_RULES = [
+  { label: "At least 8 characters", test: (p: string) => p.length >= 8, error: "Password must be at least 8 characters." },
+  { label: "A letter", test: (p: string) => /[a-zA-Z]/.test(p), error: "Password must contain at least one letter." },
+  { label: "A number", test: (p: string) => /[0-9]/.test(p), error: "Password must contain at least one number." },
+  { label: "An uppercase letter", test: (p: string) => /[A-Z]/.test(p), error: "Password must contain at least one uppercase letter." },
+];
+
 function validatePassword(password: string): string | null {
-  if (password.length < 8) return "Password must be at least 8 characters.";
-  if (!/[a-zA-Z]/.test(password)) return "Password must contain at least one letter.";
-  if (!/[0-9]/.test(password)) return "Password must contain at least one number.";
-  if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter.";
-  return null;
+  return PASSWORD_RULES.find((r) => !r.test(password))?.error ?? null;
 }
+
+const TABS = [
+  { id: "details", label: "Personal details", icon: UserRound },
+  { id: "password", label: "Password", icon: KeyRound },
+] as const;
 
 const roleLabel = (role?: string) =>
   role === "SUPER_ADMIN" ? "Super Admin" : role === "ADMIN" ? "Cluster Admin" : "User";
@@ -36,8 +45,11 @@ function Banner({ tone, children }: { tone: "error" | "success"; children: React
   );
 }
 
-export default function ProfilePage() {
+function ProfileTabs() {
   const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const tab = params.get("tab") === "password" ? "password" : "details";
   const logout = useAuthStore((s) => s.logout);
   const { data: user, isLoading } = useCurrentUser();
   const updateProfile = useUpdateProfile();
@@ -46,7 +58,6 @@ export default function ProfilePage() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [profileError, setProfileError] = useState<string | null>(null);
-  const [profileSaved, setProfileSaved] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -71,7 +82,6 @@ export default function ProfilePage() {
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError(null);
-    setProfileSaved(false);
     if (firstName.trim().length < 2 || lastName.trim().length < 2) {
       setProfileError("First and last name must each be at least 2 characters.");
       return;
@@ -80,10 +90,7 @@ export default function ProfilePage() {
       { first_name: firstName.trim(), last_name: lastName.trim() },
       {
         onSuccess: (res) => {
-          if (res.success) {
-            setProfileSaved(true);
-            setTimeout(() => setProfileSaved(false), 2500);
-          } else {
+          if (!res.success) {
             setProfileError(res.error);
           }
         },
@@ -129,22 +136,29 @@ export default function ProfilePage() {
       </div>
 
       {/* Identity card */}
-      <div className="border border-gray-200 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center gap-4">
-        <div className="w-16 h-16 rounded-full bg-linear-to-r from-secondary to-primary text-white flex items-center justify-center text-xl font-bold shrink-0">
-          {isLoading ? "…" : initials || "?"}
+      <div className="rounded-xl overflow-hidden border border-gray-200">
+        {/* Same photo as the login page, framed on the mosquito; a light blue wash keeps the brand colour. */}
+        <div className="relative h-32 bg-primary bg-cover bg-[position:40%_42%]"
+          style={{ backgroundImage: "url('/images/loginimage.png')" }} aria-hidden="true">
+          <div className="absolute inset-0 bg-linear-to-r from-secondary/40 to-primary/20" />
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-base font-semibold text-gray-900 truncate">
+        <div className="px-5 pb-5">
+          <div className="relative flex items-end justify-between gap-3 -mt-8">
+            <div className="w-16 h-16 rounded-full ring-4 ring-white bg-linear-to-r from-secondary to-primary text-white flex items-center justify-center text-xl font-bold shrink-0">
+              {isLoading ? "…" : initials || "?"}
+            </div>
+            <span className="flex items-center gap-1.5 rounded-full bg-primary/10 text-primary text-xs font-semibold px-3 py-1">
+              <Shield size={13} />
+              {isLoading ? "…" : roleLabel(user?.role)}
+            </span>
+          </div>
+          <p className="mt-3 text-base font-semibold text-gray-900 truncate">
             {isLoading ? <Skeleton width={160} /> : `${user?.first_name ?? ""} ${user?.last_name ?? ""}`}
           </p>
-          <div className="flex flex-wrap gap-x-5 gap-y-1 mt-1.5 text-sm text-gray-500">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 mt-1 text-sm text-gray-500">
             <span className="flex items-center gap-1.5 min-w-0">
               <Mail size={14} className="shrink-0" />
               <span className="truncate">{isLoading ? <Skeleton width={140} /> : user?.email}</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Shield size={14} className="shrink-0" />
-              {isLoading ? <Skeleton width={70} /> : roleLabel(user?.role)}
             </span>
             {user?.cluster?.name && (
               <span className="flex items-center gap-1.5">
@@ -156,77 +170,130 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* Edit name */}
-        <form onSubmit={handleSaveProfile} className="border border-gray-200 rounded-lg p-5 flex flex-col gap-4">
-          <div className="flex items-center gap-2">
-            <UserRound size={16} className="text-primary" />
-            <h2 className="text-sm font-semibold text-gray-800">Edit profile</h2>
-          </div>
-          {profileError && <Banner tone="error">{profileError}</Banner>}
-          {profileSaved && <Banner tone="success">Profile updated.</Banner>}
-          <span role="status" className="sr-only">{profileSaved ? "Profile updated." : ""}</span>
-          <div>
-            <label htmlFor="first_name" className="text-dark text-sm mb-2 font-medium block">First name</label>
-            <input id="first_name" value={firstName} maxLength={50}
-                   onChange={(e) => setFirstName(e.target.value)} className={inputClass} />
-          </div>
-          <div>
-            <label htmlFor="last_name" className="text-dark text-sm mb-2 font-medium block">Last name</label>
-            <input id="last_name" value={lastName} maxLength={50}
-                   onChange={(e) => setLastName(e.target.value)} className={inputClass} />
-          </div>
-          <p className="text-xs text-gray-400 -mt-1">
-            Email and role can only be changed by an administrator.
-          </p>
+      <div role="tablist" aria-label="Profile" className="flex self-start rounded-lg bg-gray-100 p-1">
+        {TABS.map((t) => (
           <button
-            type="submit"
-            disabled={updateProfile.isPending || !namesDirty}
-            className="py-2.5 px-4 self-start flex items-center justify-center bg-linear-to-r from-secondary to-primary font-semibold text-white text-sm rounded-md disabled:opacity-60 disabled:cursor-not-allowed"
+            key={t.id}
+            id={`tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            aria-controls={`panel-${t.id}`}
+            onClick={() => router.replace(t.id === "details" ? pathname : `${pathname}?tab=${t.id}`, { scroll: false })}
+            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-md text-[13px] font-semibold whitespace-nowrap transition ${
+              tab === t.id ? "bg-linear-to-r from-secondary to-primary text-white shadow-sm" : "text-gray-500 hover:text-gray-700"
+            }`}
           >
-            {updateProfile.isPending ? <div className="spinner1" /> : "Save changes"}
+            <t.icon size={14} />
+            {t.label}
           </button>
-        </form>
-
-        {/* Change password */}
-        <form onSubmit={handleChangePassword} className="border border-gray-200 rounded-lg p-5 flex flex-col gap-4">
-          <div className="flex items-center gap-2">
-            <KeyRound size={16} className="text-primary" />
-            <h2 className="text-sm font-semibold text-gray-800">Change password</h2>
-          </div>
-          {passwordError && <Banner tone="error">{passwordError}</Banner>}
-          <div>
-            <label htmlFor="current_password" className="text-dark text-sm mb-2 font-medium block">Current password</label>
-            <input id="current_password" type="password" autoComplete="current-password"
-                   value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}
-                   required className={inputClass} />
-          </div>
-          <div>
-            <label htmlFor="new_password" className="text-dark text-sm mb-2 font-medium block">New password</label>
-            <input id="new_password" type="password" autoComplete="new-password"
-                   value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
-                   required className={inputClass} />
-          </div>
-          <div>
-            <label htmlFor="confirm_password" className="text-dark text-sm mb-2 font-medium block">Confirm new password</label>
-            <input id="confirm_password" type="password" autoComplete="new-password"
-                   value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
-                   required className={inputClass} />
-          </div>
-          <p className="text-xs text-gray-400 -mt-1">
-            At least 8 characters with a number and an uppercase letter. Changing your
-            password signs you out everywhere.
-          </p>
-          <button
-            type="submit"
-            disabled={changePassword.isPending || !currentPassword || !newPassword || !confirmPassword}
-            className="py-2.5 px-4 self-start flex items-center justify-center bg-linear-to-r from-secondary to-primary font-semibold text-white text-sm rounded-md disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            {changePassword.isPending ? <div className="spinner1" /> : "Change password"}
-          </button>
-        </form>
+        ))}
       </div>
 
+      <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="max-w-2xl">
+        {tab === "details" ? (
+          <form onSubmit={handleSaveProfile} className="flex flex-col gap-4">
+            {profileError && <Banner tone="error">{profileError}</Banner>}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="first_name" className="text-dark text-sm mb-2 font-medium block">First name</label>
+                <input id="first_name" value={firstName} maxLength={50}
+                       onChange={(e) => setFirstName(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label htmlFor="last_name" className="text-dark text-sm mb-2 font-medium block">Last name</label>
+                <input id="last_name" value={lastName} maxLength={50}
+                       onChange={(e) => setLastName(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label htmlFor="email" className="text-dark text-sm mb-2 font-medium block">Email</label>
+                <input id="email" value={user?.email ?? ""} readOnly
+                       className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`} />
+              </div>
+              <div>
+                <label htmlFor="role" className="text-dark text-sm mb-2 font-medium block">Role</label>
+                <input id="role" value={user ? roleLabel(user.role) : ""} readOnly
+                       className={`${inputClass} bg-gray-50 text-gray-500 cursor-not-allowed`} />
+              </div>
+            </div>
+            <p className="text-xs text-gray-400 -mt-1">
+              Email and role can only be changed by an administrator.
+            </p>
+            <div className="flex items-center gap-3 border-t border-gray-100 pt-4">
+              <button
+                type="submit"
+                disabled={updateProfile.isPending || !namesDirty}
+                className="py-2.5 px-4 flex items-center justify-center bg-linear-to-r from-secondary to-primary font-semibold text-white text-sm rounded-md disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {updateProfile.isPending ? <div className="spinner1" /> : "Save changes"}
+              </button>
+              {namesDirty && (
+                <button type="button" onClick={() => { setFirstName(user?.first_name ?? ""); setLastName(user?.last_name ?? ""); setProfileError(null); }}
+                  className="py-2.5 px-4 text-sm font-medium text-gray-600 hover:text-gray-800">
+                  Discard
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleChangePassword} className="flex flex-col gap-4 max-w-md">
+            {passwordError && <Banner tone="error">{passwordError}</Banner>}
+            <div>
+              <label htmlFor="current_password" className="text-dark text-sm mb-2 font-medium block">Current password</label>
+              <input id="current_password" type="password" autoComplete="current-password"
+                     value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}
+                     required className={inputClass} />
+            </div>
+            <div>
+              <label htmlFor="new_password" className="text-dark text-sm mb-2 font-medium block">New password</label>
+              <input id="new_password" type="password" autoComplete="new-password" aria-describedby="password_rules"
+                     value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+                     required className={inputClass} />
+              <ul id="password_rules" className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                {PASSWORD_RULES.map((r) => {
+                  const ok = r.test(newPassword);
+                  return (
+                    <li key={r.label} className={`flex items-center gap-1.5 ${ok ? "text-green-600" : "text-gray-400"}`}>
+                      <Check size={12} className={ok ? "" : "opacity-40"} />
+                      {r.label}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+            <div>
+              <label htmlFor="confirm_password" className="text-dark text-sm mb-2 font-medium block">Confirm new password</label>
+              <input id="confirm_password" type="password" autoComplete="new-password"
+                     value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
+                     required className={inputClass} />
+              {confirmPassword && confirmPassword !== newPassword && (
+                <p className="mt-1.5 text-xs text-red-500">Passwords don&apos;t match yet.</p>
+              )}
+            </div>
+            <p className="text-xs text-gray-400 -mt-1">
+              Changing your password signs you out everywhere.
+            </p>
+            <div className="border-t border-gray-100 pt-4">
+              <button
+                type="submit"
+                disabled={changePassword.isPending || !currentPassword || !newPassword || !confirmPassword}
+                className="py-2.5 px-4 flex items-center justify-center bg-linear-to-r from-secondary to-primary font-semibold text-white text-sm rounded-md disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {changePassword.isPending ? <div className="spinner1" /> : "Change password"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
+  );
+}
+
+// ?tab=password opens the password tab.
+export default function ProfilePage() {
+  return (
+    <Suspense>
+      <ProfileTabs />
+    </Suspense>
   );
 }

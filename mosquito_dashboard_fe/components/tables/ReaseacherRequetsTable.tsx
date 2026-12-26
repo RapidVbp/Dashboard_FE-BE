@@ -119,15 +119,15 @@ export default function ReaseacherRequetsTable({
             disabled={isLoading}
           />
         </div>
-        <div className="overflow-x-auto rounded-2xl mt-4 border border-secondary/15">
-          <table className="w-full min-w-[700px] text-left border-collapse">
-            <thead className="bg-[#DAE3F8]/30 font-raleway">
-              <tr className="text-gray-700 text-sm">
-                <th className="px-6 py-5 font-bold">Researcher</th>
-                <th className="px-6 py-5 font-bold">Email</th>
-                <th className="px-6 py-5 font-bold text-center">Status</th>
-                <th className="px-6 py-5 font-bold text-center">Date Requested</th>
-                <th className="px-6 py-5 font-bold text-right sticky right-0 bg-[#F4F7FD]">Actions</th>
+        <div className="overflow-x-auto rounded-xl mt-4 border border-gray-100">
+          <table className="w-full text-left border-collapse whitespace-nowrap">
+            <thead className="bg-gray-50 font-raleway">
+              <tr className="text-[13px] text-gray-700 uppercase tracking-wide">
+                <th className="px-4 py-3 font-bold">Researcher</th>
+                <th className="px-4 py-3 font-bold">Email</th>
+                <th className="px-4 py-3 font-bold text-center">Status</th>
+                <th className="px-4 py-3 font-bold text-center">Date Requested</th>
+                <th className="px-4 py-3 font-bold text-right sticky right-0 bg-gray-50">Actions</th>
               </tr>
             </thead>
             <tbody className="bg-white">
@@ -135,21 +135,21 @@ export default function ReaseacherRequetsTable({
                 ? Array.from({ length: SKELETON_ROWS }).map((_, i) => (
                     <tr
                       key={i}
-                      className="border-t border-secondary/15 text-sm even:bg-[#F2F5FA]/30"
+                      className="border-t border-gray-100 text-sm text-gray-700 hover:bg-gray-50/60"
                     >
-                      <td className="px-5 py-5">
+                      <td className="px-4 py-3">
                         <Skeleton width={150} height={14} />
                       </td>
-                      <td className="px-5 py-5">
+                      <td className="px-4 py-3">
                         <Skeleton width={180} height={14} />
                       </td>
-                      <td className="px-5 py-5 text-center">
+                      <td className="px-4 py-3 text-center">
                         <Skeleton width={80} height={14} />
                       </td>
-                      <td className="px-5 py-5 text-center">
+                      <td className="px-4 py-3 text-center">
                         <Skeleton width={100} height={14} />
                       </td>
-                      <td className="px-5 py-5">
+                      <td className="px-4 py-3">
                         <div className="flex justify-end gap-2">
                           <Skeleton width={24} height={24} circle />
                           <Skeleton width={24} height={24} circle />
@@ -166,9 +166,9 @@ export default function ReaseacherRequetsTable({
                     return (
                       <tr
                         key={row.id ?? index}
-                        className="border-t border-secondary/15 text-sm even:bg-[#F2F5FA]/30"
+                        className="border-t border-gray-100 text-sm text-gray-700 hover:bg-gray-50/60"
                       >
-                        <td className="px-5 py-5">
+                        <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary">
                               <User size={16} />
@@ -178,10 +178,10 @@ export default function ReaseacherRequetsTable({
                             </span>
                           </div>
                         </td>
-                        <td className="px-5 py-5 font-raleway font-medium text-gray-600">
+                        <td className="px-4 py-3 font-raleway font-medium text-gray-600">
                           {row.user.email}
                         </td>
-                        <td className="px-5 py-5 font-raleway text-center">
+                        <td className="px-4 py-3 font-raleway text-center">
                           <span
                             className={`px-3 py-1 rounded-full text-xs font-semibold ${
                               row.status === "pending"
@@ -195,10 +195,10 @@ export default function ReaseacherRequetsTable({
                               row.status.slice(1)}
                           </span>
                         </td>
-                        <td className="px-5 py-5 font-raleway text-center text-gray-500">
+                        <td className="px-4 py-3 font-raleway text-center text-gray-500">
                           {formatDate(row.created_at)}
                         </td>
-                        <td className="px-5 py-5 sticky right-0 bg-white">
+                        <td className="px-4 py-3 sticky right-0 bg-white">
                           <div className="flex gap-2 justify-end items-center">
                           <button
                             disabled={!isPending}

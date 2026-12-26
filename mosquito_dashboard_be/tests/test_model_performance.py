@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.helpers import cover
 from app.authentication.enums import UserRole
 from app.authentication.schema import UserResponse
 from app.core.database import get_db
@@ -102,7 +103,7 @@ def test_confidence_stats_buckets_missing_and_reported_key(client, as_user, worl
     # -5 ms is invalid → missing, not part of mean/max
     assert c["inference_ms"] == {"measured": 2, "missing": 3, "mean_ms": 200.0, "max_ms": 300}
     assert c["age_group_reported"] == 0
-    assert "no detection in this period has an age value" in body["targets"][2]["reason"].lower()
+    assert "the trap doesn't report age" in body["targets"][2]["reason"].lower()
     by_genus = {row["genus"]: row for row in c["by_genus"]}
     assert by_genus["aedes"]["detections"] == 2
     assert by_genus["aedes"]["genus_confidence"]["mean"] == pytest.approx(0.8)
@@ -163,7 +164,7 @@ def test_guest_forbidden_and_days_validated(client, as_user, world, make_user):
 
 def test_agreement_with_manual_counts(client, as_user, world, db_session):
     d1, d2 = world["d1"], world["d2"]
-    db_session.add(SensorDeviceReading(device_id=d1.id, timestamp=T0 + timedelta(hours=2)))
+    cover(db_session, d1, T0, T1)
     for genus, sex, n in [("aedes", "female", 4), ("culex", "male", 2)]:
         db_session.add(ManualTrapCount(device_id=d1.id, period_start=T0, period_end=T1,
                                        genus=genus, sex=sex, count=n, entered_by_user_id=1))
@@ -203,7 +204,7 @@ def test_cancelling_errors_are_not_agreement(client, as_user, world, db_session,
     """A: manual 10 / AI 0, B: manual 0 / AI 10. Totals match; groups don't."""
     d1, d3 = world["d1"], make_device(world["d1"].cluster, name="C trap")
     for d in (d1, d3):
-        db_session.add(SensorDeviceReading(device_id=d.id, timestamp=T0 + timedelta(hours=2)))
+        cover(db_session, d, T0, T1)
     db_session.add(ManualTrapCount(device_id=d1.id, period_start=T0, period_end=T1,
                                    genus="aedes", sex="female", count=10, entered_by_user_id=1))
     db_session.add(ManualTrapCount(device_id=d3.id, period_start=T0, period_end=T1,
@@ -230,4 +231,42 @@ def test_empty_state_and_targets(client, as_user, world):
     assert a["collections"] == [] and a["exact_match_share"] is None and a["by_genus"] == []
     assert [(t["name"], t["target_pct"], t["status"]) for t in body["targets"]] == [
         ("detection", 80, "not_measurable_yet"), ("sex", 75, "not_measurable_yet"),
-        ("age", 75, "not_measurable_yet"), ("infection", 85, "not_measurable_yet")]
+        ("age", 75, "not_reported"), ("infection", 85, "not_reported")]
+
+
+def test_not_counted_matches_the_counting_rule(db_session, make_device):
+    """not_counted = events the model called "not a mosquito" (decision false,
+    or no decision and p_mosq < 0.5) — the ones every count leaves out."""
+    from app.device.models import MosquitoEvent, MosquitoIndividualReading
+    from app.monitoring.model_performance import build_report
+    d = make_device()
+    now = datetime.utcnow()
+    for decision, p in [(False, 0.9), (True, 0.1), (None, 0.3), (None, None), (None, 0.7)]:
+        ev = MosquitoEvent(device_id=d.id, timestamp=now - timedelta(hours=1), count=1, is_test=False)
+        ev.mosquito_reading = MosquitoIndividualReading(
+            detection_timestamp=now, genus="aedes", sex="female", age_group="",
+            p_mosq=p, binary_decision=decision)
+        db_session.add(ev)
+    db_session.commit()
+    r = build_report(db_session, None, 7, device_scope=None, device_measures=True)
+    assert r.confidence.detections == 5
+    assert r.confidence.not_counted == 2
+
+
+def test_custom_range(client, as_user, world, db_session):
+    inside = (NOW - timedelta(days=40)).replace(hour=12, minute=0, second=0)
+    _detection(db_session, world["d1"], inside, p_mosq=0.9)
+    _detection(db_session, world["d1"], inside - timedelta(days=3), p_mosq=0.9)  # before range
+    _detection(db_session, world["d1"], T0, p_mosq=0.9)                          # after range
+    as_user(world["user"])
+    day = inside.date()
+    r = client.get(f"/model-performance?start_date={day - timedelta(days=1)}&end_date={day}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["confidence"]["detections"] == 1
+    assert body["days"] == 2
+    assert body["window_start"].startswith(str(day - timedelta(days=1)))
+    assert client.get(f"/model-performance?start_date={day}").status_code == 422
+    assert client.get(f"/model-performance?start_date={day}&end_date={day - timedelta(days=1)}").status_code == 422
+    far = day - timedelta(days=400)
+    assert client.get(f"/model-performance?start_date={far}&end_date={day}").status_code == 422

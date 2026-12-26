@@ -18,6 +18,8 @@ Dedupe windows are minutes; "—" = no window (fires every time, or guarded else
 | `ACTIVITY_SURGE` | `app/core/mqtt_client.py` (`handle_mosquito_event`, emitted on every event; handler counts) | > `NOTIFY_SURGE_THRESHOLD` (20) `MosquitoEvent`s in last `NOTIFY_SURGE_WINDOW_MIN` (60) for the device | cluster | WARNING | 120 per device | `bug` | `/devices/{id}` |
 | `LOW_BATTERY` | `app/core/mqtt_client.py` (`handle_sensor_data`) | voltage < `NOTIFY_BATTERY_CRITICAL_V` (3.3); < 3.0 escalates | cluster | WARNING / **CRITICAL** (<3.0 V) | 360 per device | `battery-low` | `/devices/{id}` |
 | `TRAP_TRIGGERED` | `app/core/mqtt_client.py` (`handle_sensor_data`) | `trap_status` flips false→true (previous reading checked at the call site, before the new row lands) | cluster | INFO | 60 per device | `zap` | `/devices/{id}` |
+| `DETECTION_LINK_DOWN` | `app/core/mqtt_client.py` (`handle_sensor_data`) | live reading has `esp1_link_alive` false and the last **known** live value (readings without the flag skipped) was not false; ignored when the reading is older than the newest known one (SD backfill) | cluster | WARNING | 60 per device (stops a flapping link paging every reading) | `mic-off` | `/devices/{id}` |
+| `DETECTION_LINK_RESTORED` | `app/core/mqtt_client.py` (`handle_sensor_data`) | live reading has `esp1_link_alive` true and the last known live value was false; same backfill guard | cluster | SUCCESS | — | `mic` | `/devices/{id}` |
 | `EXTREME_TEMPERATURE` | `app/core/mqtt_client.py` (`handle_sensor_data`) | temp outside [`NOTIFY_TEMP_MIN` 5, `NOTIFY_TEMP_MAX` 45] °C; external reading, falling back to internal | cluster | WARNING | 180 per device | `thermometer` | `/devices/{id}` |
 | `EXTREME_HUMIDITY` | `app/core/mqtt_client.py` (`handle_sensor_data`) | humidity outside [`NOTIFY_HUMIDITY_MIN` 10, `NOTIFY_HUMIDITY_MAX` 98] % | cluster | WARNING | 180 per device | `droplets` | `/devices/{id}` |
 | `SENSOR_MALFUNCTION` | `app/core/mqtt_client.py` (all sensor fields null) **and** `app/jobs/health.py` (last 5 readings identical) | see sources | cluster | WARNING | 180 per device | `alert-triangle` | `/devices/{id}` |
@@ -67,6 +69,7 @@ and ignored by every handler (`**_`) — e.g. the offline job passes an informat
 | `ACTIVITY_SURGE` | `device`, `count?` (computed from `MosquitoEvent` rows when omitted) |
 | `LOW_BATTERY` | `device`, `voltage` |
 | `TRAP_TRIGGERED` | `device` (the caller detects the false→true flip) |
+| `DETECTION_LINK_DOWN` / `DETECTION_LINK_RESTORED` | `device` (the caller detects the edge) |
 | `EXTREME_TEMPERATURE` | `device`, `temperature` |
 | `EXTREME_HUMIDITY` | `device`, `humidity` |
 | `SENSOR_MALFUNCTION` | `device`, `reason?` |

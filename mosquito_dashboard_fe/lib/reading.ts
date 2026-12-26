@@ -51,6 +51,17 @@ export const DETECTOR_DISCONNECTED_MSG = "Detector disconnected — no detection
 const pct = (v: unknown) =>
   typeof v === "number" && Number.isFinite(v) ? `${Number((v * 100).toFixed(1))}%` : "—";
 
+/** The trap's model said "not a mosquito": kept and listed, never counted.
+ * Same rule as the backend's REJECTED_READING (binary_decision false, or no
+ * decision and p_mosq < 0.5). */
+/** Model labels arrive lowercase ("aedes", "mixed", "unsure"): show them capitalised. */
+export const modelLabel = (v: unknown) =>
+  typeof v === "string" && v.trim() ? v.trim()[0].toUpperCase() + v.trim().slice(1) : "—";
+
+export const isNotMosquito = (r: Record<string, unknown> | null | undefined) =>
+  r?.binary_decision === false ||
+  (r?.binary_decision == null && typeof r?.p_mosq === "number" && r.p_mosq < 0.5);
+
 /** Model confidence for one detection, as display strings ("—" when missing).
  * taxon_probs/sex_probs carry the real value only under the reported label's
  * key (others are 0, not a softmax), so we read exactly that key. */
@@ -63,5 +74,6 @@ export function detectionConfidence(r: Record<string, unknown> | null | undefine
     mosqConf: pct(r?.p_mosq),
     genusConf: pct(forLabel(r?.taxon_probs, r?.genus)),
     sexConf: pct(forLabel(r?.sex_probs, r?.sex)),
+    notMosquito: isNotMosquito(r),
   };
 }

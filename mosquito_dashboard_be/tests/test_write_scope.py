@@ -160,3 +160,75 @@ class TestAdminAccountEdits:
         assert client.patch(url, json={"email": f"{local}@{domain.upper()}"}).status_code == 200
         assert client.patch(url, json={"email": f"{local.upper()}@{domain}"}).status_code == 403
         assert client.patch(url, json={"email": None}).status_code == 403
+
+
+class TestRemoveUserAccess:
+    """DELETE /auth/users/{id} removes access but keeps the row (records stay attributed)."""
+
+    def test_removes_access_signs_out_and_revokes_keys(self, client, login_as, make_user, make_cluster, db_session):
+        from app.api_access.models import ApiKey
+        cluster = make_cluster()
+        member = make_user(cluster_id=cluster.id)
+        _, prefix, key_hash = ApiKey.generate()
+        db_session.add(ApiKey(name="k", key_prefix=prefix, key_hash=key_hash, user_id=member.id))
+        db_session.commit()
+        version = member.token_version or 0
+        admin = make_user(role=UserRole.ADMIN, cluster_id=cluster.id)
+        login_as(admin)
+
+        assert client.delete(f"/auth/users/{member.id}").status_code == 204
+        db_session.refresh(member)
+        assert member.is_active is False and member.token_version == version + 1
+        key = db_session.query(ApiKey).filter_by(user_id=member.id).one()
+        assert key.revoked_at is not None and key.revoked_by == admin.id
+        # Hidden from the default list, shown with active=false.
+        assert member.id not in [u["id"] for u in client.get("/auth/users").json()["items"]]
+        assert [u["id"] for u in client.get("/auth/users?active=false").json()["items"]] == [member.id]
+        # Restore = PATCH is_active; the old key stays revoked.
+        assert client.patch(f"/auth/users/{member.id}", json={"is_active": True}).json()["is_active"] is True
+        db_session.refresh(key)
+        assert key.revoked_at is not None
+        assert db_session.query(AuditLog).filter_by(action=AuditAction.API_KEYS_BULK_REVOKED, target_id=str(member.id)).count() == 1
+
+    def test_patch_deactivate_also_revokes_keys(self, client, login_as, make_user, db_session):
+        from app.api_access.models import ApiKey
+        member = make_user()
+        _, prefix, key_hash = ApiKey.generate()
+        db_session.add(ApiKey(name="k", key_prefix=prefix, key_hash=key_hash, user_id=member.id))
+        db_session.commit()
+        login_as(make_user(role=UserRole.SUPER_ADMIN))
+        assert client.patch(f"/auth/users/{member.id}", json={"is_active": False}).status_code == 200
+        assert db_session.query(ApiKey).filter_by(user_id=member.id).one().revoked_at is not None
+
+    def test_removed_user_gets_no_reset_code(self, make_user, db_session):
+        from app.service.user_service import UserService
+        removed = make_user(is_active=False)
+        assert UserService(db_session).forgot_password(removed.email) is None
+
+    @pytest.mark.parametrize("target_role", [UserRole.ADMIN, UserRole.SUPER_ADMIN])
+    def test_cluster_admin_cannot_remove_admins(self, client, login_as, make_user, make_cluster, db_session, target_role):
+        cluster = make_cluster()
+        peer = make_user(role=target_role, cluster_id=cluster.id)
+        login_as(make_user(role=UserRole.ADMIN, cluster_id=cluster.id))
+        assert client.delete(f"/auth/users/{peer.id}").status_code == 403
+        db_session.refresh(peer)
+        assert peer.is_active
+
+    def test_cluster_admin_cannot_remove_other_cluster(self, client, login_as, make_user, make_cluster, db_session):
+        outsider = make_user(cluster_id=make_cluster().id)
+        login_as(make_user(role=UserRole.ADMIN, cluster_id=make_cluster().id))
+        assert client.delete(f"/auth/users/{outsider.id}").status_code == 404
+        db_session.refresh(outsider)
+        assert outsider.is_active
+
+    def test_nobody_removes_themselves(self, client, login_as, make_user, db_session):
+        me = make_user(role=UserRole.SUPER_ADMIN)
+        login_as(me)
+        assert client.delete(f"/auth/users/{me.id}").status_code == 400
+        db_session.refresh(me)
+        assert me.is_active
+
+    def test_regular_user_forbidden(self, client, login_as, make_user, db_session):
+        target = make_user()
+        login_as(make_user())
+        assert client.delete(f"/auth/users/{target.id}").status_code == 403

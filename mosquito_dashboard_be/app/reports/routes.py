@@ -307,7 +307,7 @@ def _manual_vs_ai(session: Session, ids: list[int], start: datetime, stop: datet
         ManualTrapCount.period_end <= stop,
     ).order_by(ManualTrapCount.period_end, ManualTrapCount.id).all() if ids else []
     collections = compare_collections(session, rows)
-    # Same rule as /model-performance: a device that sent nothing has no AI count to compare.
+    # Same rule as /model-performance: a trap offline during the collection has no full AI count.
     compared = [c for c in collections if c.device_reporting]
     groups = [g for c in compared for g in c.groups]
     return ManualVsAi(
@@ -357,13 +357,15 @@ def surveillance_report(
     # datetime.now (model default), compared as-is with naive UTC bounds.
     known = {d.id: d for d in device_q.all()}
     ids = list(known)
-    devices = [d for d in known.values() if d.created_at is None or d.created_at < stop]
+    reporting = _reporting_ids(session, ids, start, stop)
+    # ...unless it sent data in the period anyway (e.g. older data imported
+    # later): it then counts, or "10 of 0 devices reporting" follows.
+    devices = [d for d in known.values() if d.created_at is None or d.created_at < stop or d.id in reporting]
     mgmt = report_scope(current_user)
     mgmt_devices = [d for d in devices if mgmt is None or d.cluster_id in mgmt]
 
     current = detection_stats(session, ids, start, stop)
     previous = detection_stats(session, ids, prev_start, prev_stop)
-    reporting = _reporting_ids(session, ids, start, stop)
     prev_reporting = _reporting_ids(session, ids, prev_start, prev_stop)
     # No comparison when the previous period measured nothing. Its
     # mosquito_total is then 0 because no trap reported, not because no

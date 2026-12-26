@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from tests.helpers import cover
 from app.authentication.enums import UserRole
 from app.device.models import SensorDeviceReading
 from app.device.schema import OFFLINE_AFTER_MIN
@@ -123,7 +124,7 @@ def test_accuracy_per_site(client, as_user, world, db_session, make_device):
     t0, t1 = now - 48 * H, now - 24 * H
     d1 = world["d1"]
     d1.region, d1.community = "Greater Accra", "Madina"
-    db_session.add(SensorDeviceReading(device_id=d1.id, timestamp=t0 + H))
+    cover(db_session, d1, t0, t1)
     for genus, sex, n in [("aedes", "female", 0), ("culex", "male", 2)]:
         db_session.add(ManualTrapCount(device_id=d1.id, period_start=t0, period_end=t1,
                                        genus=genus, sex=sex, count=n, entered_by_user_id=1))
@@ -211,7 +212,7 @@ def test_accuracy_per_site_skips_non_reporting_and_other_clusters(client, as_use
     # Public-cluster device IS reporting: visible in the Agreement section, so here too.
     other = world["other"]
     other.region = "Public"
-    db_session.add(SensorDeviceReading(device_id=other.id, timestamp=t0 + H))
+    cover(db_session, other, t0, t1)
     db_session.add(ManualTrapCount(device_id=other.id, period_start=t0, period_end=t1,
                                    genus="aedes", sex="female", count=0, entered_by_user_id=1))
     db_session.commit()

@@ -1,14 +1,11 @@
 "use client"
 
-import React, { useState } from "react"
-import Image from "next/image"
+import React, { Suspense, useState } from "react"
 import Link from "next/link"
 import OtpInput from "@/components/auth/OtpInput"
-import { useRouter } from "next/navigation"
-import { Eye, EyeOff, ArrowLeft, CheckCircle2 } from "lucide-react"
-import logo from "../../public/images/logo.png"
-import name from "../../public/images/name.png"
-import loginimage from "../../public/images/loginimage.png"
+import { useRouter, useSearchParams } from "next/navigation"
+import { Eye, EyeOff, ArrowLeft, CheckCircle2, Lock, Mail } from "lucide-react"
+import AuthShell from "@/components/auth/AuthShell"
 import {
   useRequestPasswordReset,
   useVerifyPasswordResetOtp,
@@ -16,6 +13,13 @@ import {
 } from "@/hooks/authentication"
 
 type Step = "email" | "otp" | "password" | "done"
+
+const STEP_SUBTITLE: Record<Step, string> = {
+  email: "Step 1 of 3: confirm your email.",
+  otp: "Step 2 of 3: enter your code.",
+  password: "Step 3 of 3: choose a new password.",
+  done: "All done.",
+}
 
 // Mirrors the registration policy: >=8 chars, at least one letter, one number, one uppercase.
 function validatePassword(password: string): string | null {
@@ -47,12 +51,23 @@ function Alert({ message, onClose }: { message: string; onClose: () => void }) {
 }
 
 const inputClass =
-  "w-full py-2.5 px-3 border border-gray focus:ring-0 placeholder:text-sm text-sm focus:border-primary focus:outline-none rounded-md"
+  "w-full py-2.5 px-3 bg-white border border-gray focus:ring-0 placeholder:text-sm text-sm focus:border-primary focus:outline-none rounded-md"
 const buttonClass =
   "w-full py-2.5 px-3 flex items-center justify-center gap-3 bg-linear-to-r from-secondary to-primary font-semibold text-white text-sm rounded-md disabled:opacity-70 disabled:cursor-not-allowed"
 
 export default function ForgotPasswordPage() {
+  return (
+    <Suspense>
+      <ForgotPasswordFlow />
+    </Suspense>
+  )
+}
+
+function ForgotPasswordFlow() {
   const router = useRouter()
+  // ?from=admin: opened from the reset link an administrator sent. Same flow:
+  // they ask for their own code here. The email is never carried in the link.
+  const fromAdmin = useSearchParams().get("from") === "admin"
   const [step, setStep] = useState<Step>("email")
   const [email, setEmail] = useState("")
   const [otp, setOtp] = useState("")
@@ -142,20 +157,7 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="w-full min-h-dvh flex flex-row">
-      <div className="w-full lg:w-1/2 min-h-dvh flex justify-center bg-[#F5F5F5] items-center px-6 py-10">
-        <div className="w-full max-w-md flex flex-col">
-          <div className="flex flex-row justify-center gap-2 items-center">
-            <Image src={logo} alt="logo" width={50} height={40} className="h-auto" />
-            <div className="flex justify-center items-center">
-              <Image src={name} alt="name" width={200} height={28} className="w-40 sm:w-[200px] h-auto" />
-            </div>
-          </div>
-
-          <div className="w-full font-raleway text-lg my-5 font-medium text-text-dark text-center">
-            Reset your password
-          </div>
-
+    <AuthShell title="Reset your password" subtitle={STEP_SUBTITLE[step]}>
           {error && <Alert message={error} onClose={() => setError(null)} />}
           <span role="status" className="sr-only">{notice && step !== "done" ? notice : ""}</span>
           {notice && step !== "done" && (
@@ -167,11 +169,18 @@ export default function ForgotPasswordPage() {
           {/* Step 1 — email */}
           {step === "email" && (
             <form onSubmit={handleRequest} className="flex flex-col gap-4 font-raleway mt-2">
+              {fromAdmin && (
+                <p className="text-sm text-primary bg-primary/5 border border-primary/15 rounded-md px-3 py-2">
+                  Your administrator asked you to reset your password.
+                </p>
+              )}
               <p className="text-sm text-gray-500 -mt-1">
                 Enter your account email and we&apos;ll send you a 6-digit verification code.
               </p>
               <div>
                 <label htmlFor="email" className="text-dark text-sm mb-2 font-medium block">Email</label>
+<div className="relative">
+                <Mail aria-hidden strokeWidth={1.5} size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                 <input
                   type="email"
                   id="email"
@@ -179,8 +188,9 @@ export default function ForgotPasswordPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  className={inputClass}
+                  className={`${inputClass} pl-10`}
                 />
+                </div>
               </div>
               <button type="submit" disabled={requestReset.isPending} className={`${buttonClass} mt-4`}>
                 {requestReset.isPending ? <div className="spinner1" /> : "Send Code"}
@@ -223,6 +233,7 @@ export default function ForgotPasswordPage() {
               <div>
                 <label htmlFor="password" className="text-dark text-sm mb-2 font-medium block">New Password</label>
                 <div className="relative">
+                  <Lock aria-hidden strokeWidth={1.5} size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                   <input
                     type={showPassword ? "text" : "password"}
                     id="password"
@@ -230,12 +241,12 @@ export default function ForgotPasswordPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    className={`${inputClass} pr-10`}
+                    className={`${inputClass} pl-10 pr-11`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((p) => !p)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700 p-2 -m-2"
+                    className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-gray-500 hover:text-gray-700"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff strokeWidth={1.5} size={18} /> : <Eye strokeWidth={1.5} size={18} />}
@@ -247,6 +258,8 @@ export default function ForgotPasswordPage() {
               </div>
               <div>
                 <label htmlFor="confirm" className="text-dark text-sm mb-2 font-medium block">Confirm Password</label>
+<div className="relative">
+                <Lock aria-hidden strokeWidth={1.5} size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                 <input
                   type={showPassword ? "text" : "password"}
                   id="confirm"
@@ -254,8 +267,9 @@ export default function ForgotPasswordPage() {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
-                  className={inputClass}
+                  className={`${inputClass} pl-10`}
                 />
+                </div>
               </div>
               <button type="submit" disabled={reset.isPending} className={`${buttonClass} mt-4`}>
                 {reset.isPending ? <div className="spinner1" /> : "Reset Password"}
@@ -283,12 +297,6 @@ export default function ForgotPasswordPage() {
               </Link>
             </div>
           )}
-        </div>
-      </div>
-
-      <div className="hidden lg:block lg:w-1/2 relative">
-        <Image src={loginimage} alt="login" fill sizes="50vw" className="object-cover" />
-      </div>
-    </div>
+    </AuthShell>
   )
 }
