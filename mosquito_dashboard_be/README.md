@@ -305,31 +305,51 @@ old crontab may reference paths that no longer exist on the new server.
 
 Every push to `main` runs `.github/workflows/deploy.yml`: backend tests and the
 frontend build first, then, only if both pass, an SSH call to the VPS that runs
-`deploy/deploy.sh`. The script refuses to run if tracked files were edited on
-the server. Otherwise it:
+`deploy/deploy.sh` for **that exact commit**. The script:
 
-1. fast-forwards the checkout to `origin/main` (as `kelvin`);
-2. dumps the database to `/var/backups/mosquito/mosquito_predeploy_<stamp>.sql.gz`
+1. refuses if the checkout is not exactly a commit of `main`: edited or
+   untracked files (for example a `docker-compose.override.yml`) or local
+   commits. Root runs Docker there, so anything else would run as root;
+2. does nothing if production is already on a newer commit, so a queued older
+   run never moves it back;
+3. fast-forwards the checkout to the commit (as `kelvin`);
+4. dumps the database to `/var/backups/mosquito/mosquito_predeploy_<stamp>.sql.gz`
    (it keeps the newest 5);
-3. rebuilds the API, which runs `alembic upgrade head` on start, and waits for it;
-4. rebuilds the frontend and waits for it.
+5. rebuilds the API with only the committed `docker-compose.yml`, which runs
+   `alembic upgrade head` on start, and waits for it;
+6. rebuilds the frontend the same way and waits for it.
 
-It does not roll back. If a deploy fails, the job goes red and the new code stays
-checked out. Fix forward, or `git reset --hard <previous sha>` as `kelvin` and run
-`sudo /usr/local/sbin/mosquito-deploy` again. You can also redeploy from GitHub:
-Actions > Deploy > Run workflow.
+It runs detached on the server, so a dropped connection or a cancelled job
+cannot stop it halfway. Its output is in `/var/log/mosquito-deploy.log`.
+
+**If a deploy fails** the job goes red and the new code stays checked out. A
+failed build leaves the old container running. A failed migration leaves the
+API down. Fix forward with a new commit, or go back to the last good commit:
+
+```bash
+sudo /usr/local/sbin/mosquito-deploy rollback <full sha of the good commit>
+```
+
+Rollback does not undo a migration that already ran. For that, restore the
+pre-deploy dump (see "Backups"). The next push to `main` deploys normally again.
+You can also redeploy the current `main` from GitHub: Actions > Deploy > Run
+workflow.
 
 `deploy/deploy.test.sh` checks the script against a scratch repo with fake
 Docker; it never touches a server.
 
 ### One-time setup
 
-The deploy job is skipped until this is done. On the server, as root (`sudo -i`):
+The deploy job is skipped until this is done. First make sure the server
+checkout is clean: `sudo -u kelvin -H git -C /srv/Dashboard/dashboard status`
+must show nothing. A file edited by hand on the server (for example
+`mosquitto/config/acl`) has to be committed or reverted, or every deploy refuses.
+
+On the server, as root (`sudo -i`):
 
 ```bash
 # 1. A root-owned copy of the script. It never updates itself from the
-#    checkout, so a push cannot change what runs as root. Re-run this line
-#    whenever deploy/deploy.sh changes.
+#    checkout. Re-run this line whenever deploy/deploy.sh changes.
 install -o root -g root -m 755 /srv/Dashboard/dashboard/mosquito_dashboard_be/deploy/deploy.sh /usr/local/sbin/mosquito-deploy
 
 # 2. Let kelvin run exactly that, and nothing else, as root without a password.
@@ -344,31 +364,39 @@ On your own computer, make a key used only for this:
 ssh-keygen -t ed25519 -N '' -C github-deploy -f ./github_deploy_key
 ```
 
-Append one line to `/home/kelvin/.ssh/authorized_keys` on the server. `restrict`
-and `command=` mean this key can only ever run the deploy script, with no shell
-and no forwarding:
+Append one line to `/home/kelvin/.ssh/authorized_keys` on the server. Because of
+`restrict` and `command=`, this key can only ever run `mosquito-deploy deploy
+<sha>`, with no shell and no forwarding. Whatever the client asks for is passed
+as the single `<sha>` argument, and the script rejects anything that is not a
+40-character commit of `main`:
 
 ```
-restrict,command="sudo /usr/local/sbin/mosquito-deploy" ssh-ed25519 AAAA...(contents of github_deploy_key.pub) github-deploy
+restrict,command="sudo /usr/local/sbin/mosquito-deploy deploy \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAA...(contents of github_deploy_key.pub) github-deploy
 ```
 
 Then, in GitHub (repo Settings):
 
-1. **Environments > New environment** called `production`. Add these environment
-   secrets:
-   - `DEPLOY_SSH_KEY`: the whole of `github_deploy_key` (the private key).
-   - `DEPLOY_HOST`: the server's address.
-   - `DEPLOY_USER`: `kelvin`.
-   - `DEPLOY_KNOWN_HOSTS`: the output of `ssh-keyscan -t ed25519 <server address>`.
-     Check that its fingerprint matches `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
-     run on the server.
-
-   Optionally, add yourself under **Required reviewers**. Each deploy then waits
-   for your click.
+1. **Environments > New environment** called `production`.
+   - Under **Deployment branches and tags**, choose **Selected branches** and add
+     `main`, so a workflow on any other branch cannot read the key.
+   - Add these environment secrets:
+     - `DEPLOY_SSH_KEY`: the whole of `github_deploy_key` (the private key).
+     - `DEPLOY_HOST`: the server's address.
+     - `DEPLOY_USER`: `kelvin`.
+     - `DEPLOY_KNOWN_HOSTS`: the output of `ssh-keyscan -t ed25519 <server address>`.
+       Check that its fingerprint matches `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
+       run on the server.
+   - Optionally, add yourself under **Required reviewers**. Each deploy then
+     waits for your click.
 2. **Secrets and variables > Actions > Variables**: add `DEPLOY_ENABLED` = `true`.
 
 Delete `github_deploy_key` from your computer once it is in GitHub. To revoke
 access, remove its line from `authorized_keys`.
+
+**What this trusts:** anyone who can push to `main` can already run code as
+root through the Dockerfiles, and anyone with a shell as `kelvin` can now run
+the deploy as root. Protect `main` (pull requests and passing checks required)
+and the `kelvin` account accordingly.
 
 ## API documentation
 

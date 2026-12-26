@@ -32,33 +32,62 @@ git -C "$tmp/work" -c user.name=t -c user.email=t@t commit -qam two
 git -C "$tmp/work" push -q origin main
 new=$(git -C "$tmp/work" rev-parse HEAD)
 
-run() { REPO="$tmp/server" BACKUP_DIR="$tmp/backups" LOCK="$tmp/lock" KEEP_PREDEPLOY=2 "$here/deploy.sh"; }
+old=$(git -C "$tmp/server" rev-parse HEAD)
 
-# 1. A tracked file edited on the server: refuse, touch nothing.
-echo hand-edit > "$tmp/server/mosquito_dashboard_fe/f"
-if run 2>/dev/null; then echo "FAIL: deployed over a hand edit"; exit 1; fi
+# DEPLOY_DETACHED: skip the setsid/tail wrapper (Linux-only; not tested here).
+run() { DEPLOY_DETACHED=1 REPO="$tmp/server" BACKUP_DIR="$tmp/backups" LOCK="$tmp/lock" KEEP_PREDEPLOY=2 "$here/deploy.sh" "$@"; }
+refuses() { if run "$@" >/dev/null 2>&1; then echo "FAIL: deployed: $*"; exit 1; fi; }
+
+# 1. Bad arguments never reach git.
+refuses deploy 'HEAD;rm -rf /'
+refuses rollback
 [ ! -s "$LOG" ]
-git -C "$tmp/server" checkout -q -- .
 
-# 2. API never comes up: fail before the frontend is rebuilt.
-if CURL_FAIL=8000 run >/dev/null 2>&1; then echo "FAIL: deployed with the API down"; exit 1; fi
-[ "$(git -C "$tmp/server" rev-parse HEAD)" = "$new" ]   # pulled
+# 2. Anything in the checkout that is not a commit of main: refuse, touch nothing.
+echo hand-edit > "$tmp/server/mosquito_dashboard_fe/f"
+refuses deploy "$new"
+git -C "$tmp/server" checkout -q -- .
+echo 'services: {}' > "$tmp/server/mosquito_dashboard_be/docker-compose.override.yml"
+refuses deploy "$new"
+rm "$tmp/server/mosquito_dashboard_be/docker-compose.override.yml"
+git -C "$tmp/server" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local
+refuses deploy "$new"
+git -C "$tmp/server" reset -q --hard "$old"
+refuses deploy 0123456789012345678901234567890123456789   # not on main
+[ ! -s "$LOG" ]
+
+# 3. API never comes up: fail before the frontend is rebuilt.
+CURL_FAIL=8000 refuses deploy "$new"
+[ "$(git -C "$tmp/server" rev-parse HEAD)" = "$new" ]
 ! grep -q '^mosquito_dashboard_fe docker' "$LOG"
 : > "$LOG"
 
-# 3. Happy path: dump, then backend, then frontend, in that order.
-out=$(run)
+# 4. Happy path: dump, then backend, then frontend, only the committed compose file.
+out=$(run deploy "$new")
 grep -qx "deployed $new" <<<"$out"
 diff <(grep docker "$LOG" | cut -d' ' -f1,3-) - <<'X'
-mosquito_dashboard_be compose exec -T db pg_dump -U mosquito mosquito_dashboard
-mosquito_dashboard_be compose up -d --build
-mosquito_dashboard_fe compose up -d --build
+mosquito_dashboard_be compose -f docker-compose.yml exec -T db pg_dump -U mosquito mosquito_dashboard
+mosquito_dashboard_be compose -f docker-compose.yml up -d --build
+mosquito_dashboard_fe compose -f docker-compose.yml up -d --build
 mosquito_dashboard_fe image prune -f
 X
+: > "$LOG"
 
-# 4. Only the newest KEEP_PREDEPLOY pre-deploy dumps are kept.
+# 5. A queued run for an older commit does not move production back.
+out=$(run deploy "$old")
+grep -q "nothing to do" <<<"$out"
+[ "$(git -C "$tmp/server" rev-parse HEAD)" = "$new" ]
+[ ! -s "$LOG" ]
+
+# 6. Rollback goes back on purpose, and rebuilds.
+run rollback "$old" >/dev/null
+[ "$(git -C "$tmp/server" rev-parse HEAD)" = "$old" ]
+grep -q 'up -d --build' "$LOG"
+
+# 7. Only the newest KEEP_PREDEPLOY pre-deploy dumps are kept, and no .partial left.
 touch -t 202001010000 "$tmp/backups/mosquito_predeploy_A.sql.gz" "$tmp/backups/mosquito_predeploy_B.sql.gz"
-run >/dev/null
+run deploy >/dev/null   # no sha: origin/main
 [ "$(ls "$tmp/backups"/mosquito_predeploy_*.sql.gz | wc -l)" -eq 2 ]
+[ -z "$(ls -A "$tmp/backups" | grep partial || true)" ]
 
 echo "ok"
