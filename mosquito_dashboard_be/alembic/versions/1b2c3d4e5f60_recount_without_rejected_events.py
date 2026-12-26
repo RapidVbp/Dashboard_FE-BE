@@ -5,8 +5,8 @@ p_mosq < 0.5) are no longer counted as detections. Recompute every device's
 stored total_mosquito_count from the rows, with the same rule as
 ANALYSIS_MOSQUITO_EVENT: live, not excluded, not rejected. Data only.
 
-Revision ID: d5e6f7a8b9c0
-Revises: c4d5e6f7a8b9
+Revision ID: 1b2c3d4e5f60
+Revises: e6f7a8b9c0d1
 Create Date: 2026-12-25 00:00:00.000000
 
 """
@@ -15,8 +15,8 @@ from typing import Sequence, Union
 from alembic import op
 
 
-revision: str = 'd5e6f7a8b9c0'
-down_revision: Union[str, Sequence[str], None] = 'c4d5e6f7a8b9'
+revision: str = '1b2c3d4e5f60'
+down_revision: Union[str, Sequence[str], None] = 'e6f7a8b9c0d1'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

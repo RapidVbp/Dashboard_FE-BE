@@ -20,7 +20,7 @@ data-quality page reports it.
 1. ~~**Alert**~~ — done: `DETECTION_LINK_DOWN` / `DETECTION_LINK_RESTORED`,
    edge-triggered in `handle_sensor_data` against the last *known* non-test
    value (readings without the flag change nothing), gated by the
-   `offline_alerts` preference. Migration `e6f7a8b9c0d1`.
+   `offline_alerts` preference. Migration `2c3d4e5f6071`.
 2. **Chart shading (optional, decide separately)** — shade windows on
    mosquito-count charts where the flag was `false`, so zeros during an
    outage aren't read as real absence. Needs a per-bucket "link was down"

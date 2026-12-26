@@ -22,6 +22,7 @@ import {
     markAllNotificationsRead,
     markNotificationRead,
     markNotificationUnread,
+    setNotificationAcknowledged,
     setNotificationHandled,
     unarchiveNotification,
     updateAlertSettings,
@@ -234,6 +235,21 @@ export const useSetHandled = () => {
     return useMutation({
         mutationFn: ({ id, handled }: { id: number; handled: boolean }) =>
             setNotificationHandled(id, handled),
+        onSuccess: (updated) => {
+            patchNotificationLists(queryClient, (items) =>
+                items.map((n) => (n.id === updated.id ? updated : n))
+            )
+        },
+        onSettled: () => invalidateNotifications(queryClient),
+    })
+}
+
+/** Same shared-state rule as useSetHandled: patch with the server response. */
+export const useSetAcknowledged = () => {
+    const queryClient = useQueryClient()
+    return useMutation({
+        mutationFn: ({ id, acknowledged }: { id: number; acknowledged: boolean }) =>
+            setNotificationAcknowledged(id, acknowledged),
         onSuccess: (updated) => {
             patchNotificationLists(queryClient, (items) =>
                 items.map((n) => (n.id === updated.id ? updated : n))

@@ -103,7 +103,7 @@ def test_not_measured_entries_and_keys(client, as_user, world):
     body = _get(client)
     m = _measures(body)
     for key in ["gps_accuracy", "audio_quality", "false_positives_by_zone", "false_negatives_by_zone",
-                "zone_bias", "load_time", "target_detection", "target_sex", "target_age", "target_infection"]:
+                "zone_bias", "target_detection", "target_sex", "target_age", "target_infection"]:
         assert m[key]["status"] == "not_measured" and m[key]["value"] is None and m[key]["how"], key
     assert "HDOP" in m["gps_accuracy"]["how"]
     assert "ecological-zone" in m["zone_bias"]["how"]
@@ -111,6 +111,7 @@ def test_not_measured_entries_and_keys(client, as_user, world):
     assert m["target_infection"]["period"] == "Proposal target"
     assert set(body["system"][0]) == {"key", "name", "value", "unit", "status", "period", "how", "rows"}
     assert m["accuracy_per_site"]["status"] == "no_data" and m["accuracy_per_site"]["value"] is None
+    assert m["load_time"]["status"] == "no_data" and m["load_time"]["value"] is None  # shown to USER too
     # USER: no device measures at all.
     assert not {"uptime", "data_completeness", "gps_fix"} & set(m)
     as_user(world["admin"])

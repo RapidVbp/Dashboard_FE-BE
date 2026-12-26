@@ -385,6 +385,7 @@ export default function MapPage() {
           flyToLocation={searchedLocation}
           fitToDevices
           zoomControlPosition="topright"
+          densityControl
         />
       </div>
 

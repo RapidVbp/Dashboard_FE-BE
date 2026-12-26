@@ -3,17 +3,21 @@ from fastapi.security import HTTPBearer
 from fastapi import status
 from sqlalchemy.orm import Session
 from typing import List, Optional, Literal
-from datetime import datetime
+from datetime import datetime, timedelta
+
+from sqlalchemy import func
 
 from app.core.database import get_db
 from utils.protected_route import get_current_user, get_current_user_or_guest
 from app.service.dashboard_service import DashboardService
-from app.dashboard.schema import DashboardResponse
+from app.dashboard.schema import DashboardResponse, DensityDevice, DensityResponse
+from app.device.models import ANALYSIS_MOSQUITO_EVENT, ANALYSIS_SENSOR_READING, Device, MosquitoEvent, SensorDeviceReading
 from app.dashboard.excel import DashboardExportRequest, build_dashboard_workbook
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 from app.authentication.schema import UserResponse
 from app.core.security.permissions import visible_cluster_ids
+from app.dashboard.reporting import DETECTOR_NOT_DOWN
 
 
 security = HTTPBearer()
@@ -174,4 +178,47 @@ def export_dashboard_xlsx(
         content=build_dashboard_workbook(body),
         media_type=XLSX_MIME,
         headers={"Content-Disposition": f'attachment; filename="dashboard-{datetime.utcnow():%Y%m%d-%H%M}.xlsx"'},
+    )
+
+
+@router.get("/density", response_model=DensityResponse, summary="Per-trap mosquito counts for the map density layer")
+def get_density(
+    days: int = Query(default=30, ge=1, le=366, description="Rolling window: the last N days up to now"),
+    session: Session = Depends(get_db),
+    # Same scope as GET /devices (the map's device list): guests see public clusters only.
+    current_user: UserResponse = Depends(get_current_user_or_guest),
+):
+    stop = datetime.utcnow()
+    start = stop - timedelta(days=days)
+    allowed = visible_cluster_ids(session, current_user)
+    device_q = session.query(Device.id)
+    if allowed is not None:
+        device_q = device_q.filter(Device.cluster_id.in_(allowed))
+    ids = [i for (i,) in device_q.all()]
+    # A trap was measuring if it sent >= 1 included event, or >= 1 included
+    # reading whose detector link was not reported down. A heartbeat with the
+    # detector unplugged (esp1_link_alive False) is no data, never a measured 0.
+    # (NULL = older firmware that never reported the link: counts, as elsewhere.)
+    reporting: set[int] = set()
+    if ids:
+        events = session.query(MosquitoEvent.device_id).filter(
+            MosquitoEvent.device_id.in_(ids), MosquitoEvent.timestamp >= start,
+            MosquitoEvent.timestamp < stop, ANALYSIS_MOSQUITO_EVENT).distinct()
+        readings = session.query(SensorDeviceReading.device_id).filter(
+            SensorDeviceReading.device_id.in_(ids), SensorDeviceReading.timestamp >= start,
+            SensorDeviceReading.timestamp < stop, ANALYSIS_SENSOR_READING,
+            DETECTOR_NOT_DOWN,
+        ).distinct()
+        reporting = {i for (i,) in events.union(readings).all()}
+    totals = dict.fromkeys(reporting, (0, 0))
+    if reporting:
+        rows = session.query(MosquitoEvent.device_id, func.coalesce(func.sum(MosquitoEvent.count), 0),
+                             func.count(MosquitoEvent.id)).filter(
+            MosquitoEvent.device_id.in_(reporting), MosquitoEvent.timestamp >= start,
+            MosquitoEvent.timestamp < stop, ANALYSIS_MOSQUITO_EVENT,
+        ).group_by(MosquitoEvent.device_id).all()
+        totals.update({d: (int(c), int(n)) for d, c, n in rows})
+    return DensityResponse(
+        days=days, window_start=start, window_end=stop,
+        devices=[DensityDevice(device_id=d, count=c, events=n) for d, (c, n) in sorted(totals.items())],
     )

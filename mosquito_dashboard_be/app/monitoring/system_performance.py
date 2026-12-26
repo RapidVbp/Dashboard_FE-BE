@@ -10,6 +10,7 @@ super admin all), so public clusters' devices are never shown to outsiders.
 Accuracy per site is the Agreement section's own collections grouped by site,
 so it has that section's scope. Shown inside /model-performance.
 """
+import statistics
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal, Optional
 
@@ -21,6 +22,7 @@ from app.device.models import DEVICE_SENT_SENSOR_READING, LIVE_SENSOR_READING, D
 from app.device.schema import OFFLINE_AFTER_MIN
 from app.monitoring.data_quality import CLOCK_AHEAD_TOLERANCE, _count_if
 from app.monitoring.device_health import gps_fix
+from app.monitoring.page_load import PageLoad
 
 if TYPE_CHECKING:
     from app.monitoring.model_performance import Target
@@ -30,7 +32,7 @@ Status = Literal["measured", "not_measured", "no_data"]
 
 
 class MeasureRow(BaseModel):
-    label: str                    # device name or site
+    label: str                    # device name, site or page route
     value: Optional[float] = None
     detail: Optional[str] = None
 
@@ -141,6 +143,36 @@ def _accuracy_per_site(collections: "list[CollectionComparison]", site_of: dict[
     )
 
 
+def _seconds(ms: float) -> float:
+    return round(ms / 1000, 2)
+
+
+def _load_time(session: Session, start: datetime, end: datetime, period: str, per_path: bool) -> Measure:
+    # ponytail: every (path, load_ms) of the window is loaded into Python for the medians (portable
+    # sqlite/PG); if the table grows, use percentile_cont on PG and/or add a retention job.
+    by_path: dict[str, list[int]] = {}
+    for path, ms in session.query(PageLoad.path, PageLoad.load_ms).filter(
+            PageLoad.recorded_at >= start, PageLoad.recorded_at <= end):
+        by_path.setdefault(path, []).append(ms)
+    every = [ms for v in by_path.values() for ms in v]
+    rows = []
+    for path, v in sorted(by_path.items()):
+        detail = f"{len(v)} load(s)"
+        if len(v) >= 10:
+            detail += f", slowest 10% over {_seconds(statistics.quantiles(v, n=10, method='inclusive')[-1])} s"
+        rows.append(MeasureRow(label=path, value=_seconds(statistics.median(v)), detail=detail))
+    how = ("Full page loads only: opening or refreshing a dashboard page in the browser, timed by the browser "
+           "(Navigation Timing) from when the browser started opening the page until it had finished loading. "
+           "Moving between pages inside the dashboard is not counted. The figure is the median: half of the "
+           "loads were faster. "
+           "Pages for one device, cluster or user are grouped as [id].")
+    return Measure(key="load_time", name="Page load time", unit="s", period=period,
+                   value=_seconds(statistics.median(every)) if every else None,
+                   status="measured" if every else "no_data",
+                   how=how if every else how + " No page loads were recorded in this period.",
+                   rows=rows if per_path else [])  # per-page rows: admins only
+
+
 def _device_measures(session: Session, scope: Optional[set[int]], start: datetime, end: datetime,
                      period: str) -> list[Measure]:
     q = session.query(Device)
@@ -198,7 +230,8 @@ def build_measures(session: Session, device_scope: Optional[set[int]], device_me
                    start: datetime, end: datetime, days: int, targets: "list[Target]",
                    collections: "list[CollectionComparison]", site_of: dict[int, str],
                    period: Optional[str] = None) -> list[Measure]:
-    """`device_measures` False (USER role) leaves out uptime, completeness and GPS fix."""
+    """`device_measures` False (USER role) leaves out uptime, completeness and GPS fix, and the
+    per-page rows of page load time (fleet median only)."""
     period = period or f"Last {days} days"
     zone_why = ("Needs detections checked one by one against confirmed specimens; manual counts only compare "
                 "totals. Devices and regions also have no ecological-zone field yet.")
@@ -212,8 +245,7 @@ def build_measures(session: Session, device_scope: Optional[set[int]], device_me
         _not_measured("false_positives_by_zone", "False positives per ecological zone", "%", period, zone_why),
         _not_measured("false_negatives_by_zone", "False negatives per ecological zone", "%", period, zone_why),
         _not_measured("zone_bias", "Bias check between ecological zones", None, period, zone_why),
-        _not_measured("load_time", "Page load time", "s", period,
-                      "Not measured: page load time is not recorded yet (it would need the dashboard to log timings)."),
+        _load_time(session, start, end, period, per_path=device_measures),
     ]
     measures += [_not_measured(f"target_{t.name}", f"{t.name.capitalize()} accuracy (target above {t.target_pct}%)",
                                "%", "Proposal target", t.reason) for t in targets]

@@ -78,6 +78,7 @@ PREFERENCE_GATES: dict[str, set[NotificationType]] = {
         NotificationType.USER_REGISTERED,
         NotificationType.UNKNOWN_DEVICE,
         NotificationType.INVALID_PAYLOAD,
+        NotificationType.FEEDBACK_SUBMITTED,
     },
     "researcher_alerts": {
         NotificationType.RESEARCHER_REQUEST_SUBMITTED,

@@ -2,10 +2,10 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Archive, ArchiveRestore, CheckCheck, CircleCheck, Loader2, Mail, MailOpen, Search, Trash2, Undo2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, CheckCheck, CircleCheck, Check, Loader2, Mail, MailOpen, Search, Trash2, Undo2, X } from 'lucide-react'
 import Skeleton from 'react-loading-skeleton'
 import 'react-loading-skeleton/dist/skeleton.css'
-import NotificationItem from '@/components/notifications/NotificationItem'
+import NotificationItem, { alertStatus as getAlertStatus } from '@/components/notifications/NotificationItem'
 import DeleteNotificationModal from '@/components/modal/DeleteNotificationModal'
 import { safeUrl } from '@/lib/url'
 import {
@@ -15,6 +15,7 @@ import {
   useMarkRead,
   useMarkUnread,
   useNotificationsInfinite,
+  useSetAcknowledged,
   useSetHandled,
   useUnarchive,
   useUnreadCount,
@@ -45,6 +46,21 @@ function enumLabel(value: string): string {
   return value.charAt(0) + value.slice(1).toLowerCase()
 }
 
+// One select instead of separate handled + status filters, so no
+// contradictory combination (e.g. handled + open) can be picked.
+// "awaiting" = handled=false (open or acknowledged); the rest map to ?status=.
+type AlertStatusFilter = '' | 'awaiting' | 'opened' | 'acknowledged' | 'closed'
+
+const ALERT_STATUS_LABELS: Record<Exclude<AlertStatusFilter, ''>, string> = {
+  awaiting: 'Awaiting action',
+  opened: 'Open',
+  acknowledged: 'Acknowledged',
+  closed: 'Handled',
+}
+
+// 40px tap target for the row action icons.
+const ACTION_BTN = 'inline-flex items-center justify-center min-w-10 min-h-10 rounded-md transition-colors aria-disabled:opacity-50'
+
 const SKELETON_ROWS = 6
 
 function NotificationsPage() {
@@ -53,7 +69,7 @@ function NotificationsPage() {
   const [tab, setTab] = useState<Tab>('all')
   const [category, setCategory] = useState<NotificationCategory | ''>('')
   const [severity, setSeverity] = useState<NotificationSeverity | ''>('')
-  const [handled, setHandled] = useState<'' | 'handled' | 'unhandled'>('')
+  const [alertStatus, setAlertStatus] = useState<AlertStatusFilter>('')
   const [searchValue, setSearchValue] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<Notification | null>(null)
@@ -71,8 +87,9 @@ function NotificationsPage() {
     severity: severity || undefined,
     search: debouncedSearch || undefined,
     sort: 'newest',
-    handled: handled ? handled === 'handled' : undefined,
-  }), [tab, category, severity, debouncedSearch, handled])
+    handled: alertStatus === 'awaiting' ? false : undefined,
+    status: alertStatus && alertStatus !== 'awaiting' ? alertStatus : undefined,
+  }), [tab, category, severity, debouncedSearch, alertStatus])
 
   // When the filters change the infinite query restarts from page 1 on its own
   // (new query key); the transient UI state tied to the old list is reset here
@@ -105,6 +122,41 @@ function NotificationsPage() {
   const unarchive = useUnarchive()
   const deleteNotification = useDeleteNotification()
   const setHandledMutation = useSetHandled()
+  const setAcknowledgedMutation = useSetAcknowledged()
+  const [actionError, setActionError] = useState<string | null>(null)
+  // Per-row guard: a double click must not send two PATCHes.
+  const inFlight = useRef(new Set<number>())
+
+  const runAlertAction = (id: number, request: () => Promise<unknown>) => {
+    if (inFlight.current.has(id)) return
+    inFlight.current.add(id)
+    setActionError(null)
+    // mutateAsync, not mutate callbacks: those only fire for the latest call
+    // when rows overlap. The hooks refetch the list on settle either way.
+    request()
+      .catch((err: Error & { status?: number }) => setActionError(
+        err.status === 409
+          ? 'Someone else has already closed this alert. The list has been refreshed.'
+          : err.message || 'Could not update the alert. Please try again.'))
+      .finally(() => inFlight.current.delete(id))
+  }
+
+  // When an action drops the focused row from the filtered list, focus would
+  // fall to <body>; move it to the next row, else the previous, else the list.
+  const listRef = useRef<HTMLDivElement>(null)
+  const rowsRef = useRef<HTMLDivElement>(null)
+  const lastRow = useRef<{ row: Element; next: Element | null; prev: Element | null } | null>(null)
+  const rememberRow = (e: React.FocusEvent) => {
+    const row = Array.from(rowsRef.current?.children ?? []).find((c) => c.contains(e.target))
+    if (row) lastRow.current = { row, next: row.nextElementSibling, prev: row.previousElementSibling }
+  }
+  useEffect(() => {
+    const r = lastRow.current
+    if (!r || r.row.isConnected || document.activeElement !== document.body) return
+    lastRow.current = null
+    const target = [r.next, r.prev].find((el) => el?.isConnected) ?? listRef.current
+    ;(target as HTMLElement | null)?.focus()
+  }, [items])
 
   // Infinite scroll: fetch the next page when the sentinel scrolls into view.
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -136,17 +188,17 @@ function NotificationsPage() {
     if (severity) {
       chips.push({ key: 'severity', label: `Severity: ${enumLabel(severity)}`, clear: () => setSeverity('') })
     }
-    if (handled) {
-      chips.push({ key: 'handled', label: `Status: ${enumLabel(handled)}`, clear: () => setHandled('') })
+    if (alertStatus) {
+      chips.push({ key: 'status', label: `Status: ${ALERT_STATUS_LABELS[alertStatus]}`, clear: () => setAlertStatus('') })
     }
     return chips
-  }, [searchValue, category, severity, handled])
+  }, [searchValue, category, severity, alertStatus])
 
   const clearAll = () => {
     setSearchValue('')
     setCategory('')
     setSeverity('')
-    setHandled('')
+    setAlertStatus('')
   }
 
   const handleRowClick = (notification: Notification) => {
@@ -162,11 +214,15 @@ function NotificationsPage() {
   }
 
   const emptyText =
-    tab === 'archived'
-      ? 'No archived notifications.'
-      : tab === 'unread'
-        ? "You're all caught up."
-        : 'No notifications yet.'
+    alertStatus
+      ? 'No alerts match these filters.'
+      : activeChips.length > 0
+        ? 'No notifications match these filters.'
+        : tab === 'archived'
+          ? 'No archived notifications.'
+          : tab === 'unread'
+            ? "You're all caught up."
+            : 'No notifications yet.'
 
   return (
     <div className='w-full flex flex-col gap-4 font-raleway'>
@@ -263,14 +319,15 @@ function NotificationsPage() {
           </select>
 
           <select
-            value={handled}
-            onChange={(e) => setHandled(e.target.value as '' | 'handled' | 'unhandled')}
+            value={alertStatus}
+            onChange={(e) => setAlertStatus(e.target.value as AlertStatusFilter)}
             aria-label='Filter by alert status'
             className='border border-gray bg-white text-sm rounded-lg px-3 py-2.5 focus:outline-none focus:border-primary'
           >
             <option value=''>Any alert status</option>
-            <option value='unhandled'>Unhandled alerts</option>
-            <option value='handled'>Handled alerts</option>
+            {(Object.keys(ALERT_STATUS_LABELS) as (keyof typeof ALERT_STATUS_LABELS)[]).map((s) => (
+              <option key={s} value={s}>{ALERT_STATUS_LABELS[s]}</option>
+            ))}
           </select>
         </div>
 
@@ -300,8 +357,17 @@ function NotificationsPage() {
           </div>
         )}
 
+        {actionError && (
+          <div role='alert' className='mt-5 flex items-start justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700'>
+            <span className='min-w-0 break-words'>{actionError}</span>
+            <button type='button' onClick={() => setActionError(null)} aria-label='Dismiss message' className='shrink-0 p-1.5 -m-1.5'>
+              <X size={16} strokeWidth={1.5} />
+            </button>
+          </div>
+        )}
+
         {/* List */}
-        <div className='rounded-2xl border border-secondary/15 overflow-hidden mt-5'>
+        <div ref={listRef} tabIndex={-1} aria-label='Notifications list' className='rounded-2xl border border-secondary/15 overflow-hidden mt-5 focus:outline-none'>
           {isLoading ? (
             <div className='flex flex-col divide-y divide-gray-100'>
               {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
@@ -322,7 +388,7 @@ function NotificationsPage() {
           ) : items.length === 0 ? (
             <p className='text-center text-sm text-gray-400 py-12'>{emptyText}</p>
           ) : (
-            <div className='flex flex-col divide-y divide-gray-100'>
+            <div ref={rowsRef} onFocus={rememberRow} className='flex flex-col divide-y divide-gray-100'>
               {items.map((notification) => (
                 <NotificationItem
                   key={notification.id}
@@ -332,38 +398,55 @@ function NotificationsPage() {
                     <div
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => e.stopPropagation()}
-                      className='flex items-center justify-end gap-1 shrink-0 w-full -mt-2 sm:mt-0 sm:w-auto [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity'
+                      className='flex flex-wrap items-center justify-end gap-1 shrink-0 w-full -mt-2 sm:mt-0 sm:w-auto [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity'
                     >
-                      {notification.handleable && (notification.handled_at ? (
-                        <button
-                          type='button'
-                          aria-label='Mark as not handled'
-                          title='Mark as not handled'
-                          disabled={setHandledMutation.isPending}
-                          onClick={() => setHandledMutation.mutate({ id: notification.id, handled: false })}
-                          className='hover:bg-gray-100 p-2 rounded-md transition-colors disabled:opacity-50'
-                        >
-                          <Undo2 size={16} className='text-gray-500' />
-                        </button>
-                      ) : (
-                        <button
-                          type='button'
-                          aria-label='Mark as handled'
-                          title='Mark as handled'
-                          disabled={setHandledMutation.isPending}
-                          onClick={() => setHandledMutation.mutate({ id: notification.id, handled: true })}
-                          className='hover:bg-green-500/10 p-2 rounded-md transition-colors disabled:opacity-50'
-                        >
-                          <CircleCheck size={16} className='text-green-600' />
-                        </button>
-                      ))}
+                      {/* Status actions. One button per slot that swaps its label, so
+                          focus stays on it after the click; aria-disabled (not
+                          disabled) for the same reason. The server refuses
+                          acknowledgement changes on a closed alert, so none is offered. */}
+                      {(() => {
+                        const status = getAlertStatus(notification)
+                        if (status !== 'opened' && status !== 'acknowledged') return null
+                        const acknowledged = status === 'acknowledged'
+                        const busy = setAcknowledgedMutation.isPending && setAcknowledgedMutation.variables?.id === notification.id
+                        return (
+                          <button
+                            type='button'
+                            aria-label={`${acknowledged ? 'Undo acknowledge' : 'Acknowledge'}: ${notification.title}`}
+                            title={acknowledged ? 'Undo acknowledge' : 'Acknowledge'}
+                            aria-disabled={busy}
+                            onClick={() => runAlertAction(notification.id, () =>
+                              setAcknowledgedMutation.mutateAsync({ id: notification.id, acknowledged: !acknowledged }))}
+                            className={`${ACTION_BTN} hover:bg-primary/10`}
+                          >
+                            {acknowledged ? <Undo2 size={16} className='text-gray-500' /> : <Check size={16} className='text-primary' />}
+                          </button>
+                        )
+                      })()}
+                      {notification.handleable && (() => {
+                        const handled = notification.handled_at != null
+                        const busy = setHandledMutation.isPending && setHandledMutation.variables?.id === notification.id
+                        return (
+                          <button
+                            type='button'
+                            aria-label={`${handled ? 'Mark as not handled' : 'Mark as handled'}: ${notification.title}`}
+                            title={handled ? 'Mark as not handled' : 'Mark as handled'}
+                            aria-disabled={busy}
+                            onClick={() => runAlertAction(notification.id, () =>
+                              setHandledMutation.mutateAsync({ id: notification.id, handled: !handled }))}
+                            className={`${ACTION_BTN} ${handled ? 'hover:bg-gray-100' : 'hover:bg-green-500/10'}`}
+                          >
+                            {handled ? <Undo2 size={16} className='text-gray-500' /> : <CircleCheck size={16} className='text-green-600' />}
+                          </button>
+                        )
+                      })()}
                       {notification.read_at ? (
                         <button
                           type='button'
                           aria-label='Mark as unread'
                           title='Mark as unread'
                           onClick={() => markUnread.mutate(notification.id)}
-                          className='hover:bg-primary/10 p-2 rounded-md transition-colors'
+                          className={`${ACTION_BTN} hover:bg-primary/10`}
                         >
                           <Mail size={16} className='text-primary' />
                         </button>
@@ -373,7 +456,7 @@ function NotificationsPage() {
                           aria-label='Mark as read'
                           title='Mark as read'
                           onClick={() => markRead.mutate(notification.id)}
-                          className='hover:bg-primary/10 p-2 rounded-md transition-colors'
+                          className={`${ACTION_BTN} hover:bg-primary/10`}
                         >
                           <MailOpen size={16} className='text-primary' />
                         </button>
@@ -384,7 +467,7 @@ function NotificationsPage() {
                           aria-label='Unarchive'
                           title='Unarchive'
                           onClick={() => unarchive.mutate(notification.id)}
-                          className='hover:bg-gray-100 p-2 rounded-md transition-colors'
+                          className={`${ACTION_BTN} hover:bg-gray-100`}
                         >
                           <ArchiveRestore size={16} className='text-gray-500' />
                         </button>
@@ -394,7 +477,7 @@ function NotificationsPage() {
                           aria-label='Archive'
                           title='Archive'
                           onClick={() => archive.mutate(notification.id)}
-                          className='hover:bg-gray-100 p-2 rounded-md transition-colors'
+                          className={`${ACTION_BTN} hover:bg-gray-100`}
                         >
                           <Archive size={16} className='text-gray-500' />
                         </button>
@@ -404,7 +487,7 @@ function NotificationsPage() {
                         aria-label='Delete'
                         title='Delete'
                         onClick={() => setDeleteTarget(notification)}
-                        className='hover:bg-red-500/10 p-2 rounded-md transition-colors'
+                        className={`${ACTION_BTN} hover:bg-red-500/10`}
                       >
                         <Trash2 size={16} className='text-red-500' />
                       </button>

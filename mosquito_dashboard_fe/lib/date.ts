@@ -43,3 +43,23 @@ export function minutesText(minutes: number): string {
   const parts = d ? [d && `${d} d`, h && `${h} h`] : [h && `${h} h`, `${m} min`];
   return parts.filter(Boolean).join(" ");
 }
+
+/** Elapsed seconds as "under 1 min", "45 min", "2 h 5 min" or "3 d 4 h",
+ *  joined with non-breaking spaces so a value never wraps. Negative → "under
+ *  1 min"; non-finite → "" (callers omit it). */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds)) return "";
+  const minutes = Math.floor(seconds / 60);
+  const parts: string[] = [];
+  if (minutes < 1) parts.push("under", "1", "min");
+  else if (minutes < 60) parts.push(String(minutes), "min");
+  else if (minutes < 24 * 60) {
+    parts.push(String(Math.floor(minutes / 60)), "h");
+    if (minutes % 60) parts.push(String(minutes % 60), "min");
+  } else {
+    const hours = Math.floor(minutes / 60);
+    parts.push(String(Math.floor(hours / 24)), "d");
+    if (hours % 24) parts.push(String(hours % 24), "h");
+  }
+  return parts.join("\u00a0");
+}

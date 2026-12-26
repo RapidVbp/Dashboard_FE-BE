@@ -19,15 +19,17 @@ export type HourlyGroupBy = "day" | "month" | "year";
 
 // Fixed genus → color assignment (never cycled): identity keeps its hue no
 // matter which genera are present. Palette validated for CVD separation and
-// contrast on white. Grey is for unknown-ish buckets.
-const GENUS_COLORS: Record<string, string> = {
+// contrast on white (dataviz six-checks). Grey is reserved for unknown-ish
+// buckets — deliberately recessive, it is absence of identity, not a series.
+export const GENUS_COLORS: Record<string, string> = {
   anopheles: "#1565C0",
   aedes: "#C96A1B",
   culex: "#1F9D82",
   mansonia: "#B8336A",
   mixed: "#7E6BB5",
 };
-const FALLBACK_COLOR = "#9CA3AF";
+export const FALLBACK_COLOR = "#9CA3AF"; // unsure / unknown / anything unexpected
+
 const genusColor = (genus: string) => GENUS_COLORS[genus.toLowerCase()] ?? FALLBACK_COLOR;
 
 const gradientId = (genus: string) => `hourly-3d-${genus.toLowerCase().replace(/[^a-z0-9]/g, "")}`;

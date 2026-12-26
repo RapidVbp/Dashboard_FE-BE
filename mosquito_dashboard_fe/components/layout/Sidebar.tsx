@@ -8,7 +8,7 @@ import profile from '../../public/images/profile.png'
 import {
   Activity, House, Map, ChartNoAxesCombined, Satellite,
   UserRoundPlus, ChevronDown, ChevronRight,
-  EllipsisVertical, FileBarChart, Gauge, KeyRound, LogIn, LogOut, Settings, User, X
+  Columns3, EllipsisVertical, FileBarChart, Gauge, KeyRound, LogIn, LogOut, MessageSquare, Settings, User, X
 } from 'lucide-react'
 import Link from 'next/link'
 import { useCurrentUser } from '@/hooks/authentication'
@@ -17,6 +17,7 @@ import { useUiStore } from '@/store/uiStore'
 import { useRouter } from 'next/navigation'
 import { flushSync } from 'react-dom'
 import LogoutModal from '@/components/auth/LogoutModal'
+import FeedbackButton from '@/components/feedback/FeedbackButton'
 
 interface SubItem {
   label: string;
@@ -80,6 +81,12 @@ export const navItems: NavItem[] = [
     href: '/reports',
   },
   {
+    // Communities side by side (GET /dashboard/sites). Signed-in users.
+    label: 'Compare sites',
+    icon: <Columns3 size={19} />,
+    href: '/site-comparison',
+  },
+  {
     label: 'Administration',
     icon: <UserRoundPlus size={19} />,
     href: '/users',
@@ -100,6 +107,17 @@ export const navItems: NavItem[] = [
     subItems: [
       { label: 'System Health', href: '/system-health' },
       { label: 'Audit Logs', href: '/audit-logs' },
+    ],
+  },
+  {
+    // Every signed-in member: the public change log + their own submissions.
+    // Admins also triage (scoped to their cluster server-side).
+    label: 'Feedback',
+    icon: <MessageSquare size={19} />,
+    href: '/feedback',
+    subItems: [
+      { label: 'You said, we did', href: '/feedback' },
+      { label: 'Triage', href: '/feedback/manage', roles: ['SUPER_ADMIN', 'ADMIN'] },
     ],
   },
   {
@@ -324,6 +342,12 @@ function Sidebar() {
         })}
       </nav>
 
+
+      {!isGuest && (
+        <div className="px-6 pb-3 pt-2">
+          <FeedbackButton className="flex w-full min-h-10 items-center justify-center gap-2 rounded-lg bg-white/15 hover:bg-white/25 px-3 py-2 text-sm font-semibold text-white transition-colors" />
+        </div>
+      )}
 
       {/* Divider */}
       <div className="mx-6 h-px bg-white/10" />

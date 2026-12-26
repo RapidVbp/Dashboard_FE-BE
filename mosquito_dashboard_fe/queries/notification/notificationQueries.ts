@@ -35,7 +35,17 @@ export type Notification = {
     handleable: boolean;
     handled_at: string | null;
     handled_by_name: string | null;
+    /** Shared like handled_at; null if closed without being acknowledged. */
+    acknowledged_at: string | null;
+    acknowledged_by_name: string | null;
+    /** closed = handled. Null for informational notifications. */
+    status: NotificationStatus | null;
+    /** Seconds from created_at; null until acknowledged / closed. */
+    time_to_acknowledge_s: number | null;
+    time_to_close_s: number | null;
 };
+
+export type NotificationStatus = "opened" | "acknowledged" | "closed";
 
 export type NotificationPreferences = {
     species_alerts: boolean;
@@ -68,6 +78,8 @@ export type GetNotificationsFilters = {
     sort?: "newest" | "oldest";
     /** true = handled alerts, false = alerts awaiting action. */
     handled?: boolean;
+    /** Alert status; the server ANDs it with `handled`. */
+    status?: NotificationStatus;
 };
 
 export type PushSubscriptionRecord = {
@@ -94,6 +106,7 @@ export async function getNotifications(
     if (filters?.search) params.set("search", filters.search);
     if (filters?.sort) params.set("sort", filters.sort);
     if (typeof filters?.handled === "boolean") params.set("handled", String(filters.handled));
+    if (filters?.status) params.set("status", filters.status);
     appendPagination(params, pagination);
 
     const query = params.toString();

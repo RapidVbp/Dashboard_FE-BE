@@ -1,8 +1,8 @@
 """add DETECTION_LINK_DOWN / DETECTION_LINK_RESTORED notification types
 (gateway can't reach the listening unit: esp1_link_alive false).
 
-Revision ID: e6f7a8b9c0d1
-Revises: d5e6f7a8b9c0
+Revision ID: 2c3d4e5f6071
+Revises: 1b2c3d4e5f60
 Create Date: 2026-12-26 00:00:00.000000
 
 """
@@ -11,8 +11,8 @@ from typing import Sequence, Union
 from alembic import op
 
 
-revision: str = 'e6f7a8b9c0d1'
-down_revision: Union[str, Sequence[str], None] = 'd5e6f7a8b9c0'
+revision: str = '2c3d4e5f6071'
+down_revision: Union[str, Sequence[str], None] = '1b2c3d4e5f60'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

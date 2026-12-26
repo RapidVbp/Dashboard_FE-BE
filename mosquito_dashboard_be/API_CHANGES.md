@@ -1244,6 +1244,165 @@ still accepted; late rows are now flagged. Thresholds live in one place,
 
 ---
 
+## 26. Map density layer: `GET /dashboard/density`
+
+New read endpoint behind the Map page's "Mosquito density" toggle.
+
+- `GET /dashboard/density?days=30` (`days` 1–366, default 30; the map offers
+  7 / 30 / 90). Window = the last `days` days up to now, half-open
+  `[now - days, now)`, naive UTC.
+- Returns `{days, window_start, window_end, devices: [{device_id, count, events}]}`.
+  `count` = sum of `MosquitoEvent.count`, `events` = number of events, both
+  over `ANALYSIS_MOSQUITO_EVENT` rows (test-mode and admin-excluded rows never
+  count; CSV-imported rows do).
+- Only traps that were **measuring** in the window are listed: >= 1 included
+  detection, or >= 1 included sensor reading whose detector link was not
+  reported down (`esp1_link_alive` true or NULL). A heartbeat with the
+  detector unplugged is no data, not a measured 0 (stricter than the
+  `/reports/surveillance` `devices_reporting` rule, which counts any reading).
+  A trap that was measuring but detected nothing is `count: 0`; a trap with no
+  data is absent, never 0.
+- Scope: `visible_cluster_ids`, the same as `GET /devices` (own cluster +
+  public; super admin all). Open to guests, who see public clusters only.
+- Tests: `tests/test_map_density.py`.
+
+---
+
+## 27. Site comparison: `GET /dashboard/sites`
+
+New read endpoint behind the "Compare sites" page. A site is a device's
+`community`, grouped ignoring case and repeated spaces ("Tema", "tema" and
+" TEMA " are one site) and labelled with the group's most common spelling
+(ties: alphabetical). Devices with no community are one "Community not set"
+group, never merged into another site.
+
+- Period (naive UTC, half-open): `days=N` (1–366, default 30) = the N UTC days
+  ending today, today up to now; or `start` + `end` dates, both inclusive
+  (`end` not in the future, at most 366 days, else 422). `period_complete` is false while the period
+  includes today.
+- `community` (repeatable, at most 8; an empty value selects "Community not
+  set"). Values go through the same grouping, so `community=tema` selects
+  "Tema", and spellings of one site count once toward the 8. Omitted: every site when there are 6 or fewer, else the 5 real sites
+  with the most traps. Names outside the caller's scope are dropped.
+- Returns `{start, end, period_complete, days_in_period, communities, sites, rule}`.
+  `communities` lists every visible site with its trap count (most traps
+  first, "Community not set" last) for the picker; `sites` holds the selected
+  ones: `traps`, `traps_reporting`, `trap_days`, `days_with_data`,
+  `mosquitoes`, `per_trap_day`, `genus` / `sex` (`[{name, count, pct}]`),
+  `mean_temperature`, `mean_humidity`.
+- Counting: a trap is **measuring** on a UTC day when it sent >= 1 included
+  detection or >= 1 included reading with `esp1_link_alive` true or NULL (the
+  density layer's rule, now in `app/dashboard/reporting.py`). `trap_days` =
+  distinct (trap, day) pairs; `per_trap_day` = `mosquitoes / trap_days`, to 6
+  decimal places (a non-zero rate never rounds to 0; the page shows 3
+  significant figures).
+  `mosquitoes` = sum of `MosquitoEvent.count` over `ANALYSIS_MOSQUITO_EVENT`.
+  Genus and sex are lower/trimmed; blank, unknown or no classification row is
+  "Not identified", so each mix adds up to `mosquitoes`. Temperature and
+  humidity are means over all included readings (external, else internal, as
+  `/reports`), whatever the detector link.
+- No data vs 0: with `traps_reporting = 0`, `mosquitoes`, `per_trap_day`,
+  `genus` and `sex` are null. A reporting site that caught nothing has
+  `mosquitoes: 0`. Means are null when no reading carried a value.
+- Traps: data from every scoped device counts (as `/reports`). A device
+  registered after the period counts in `traps` (and its site in
+  `communities`) only if it has measuring data in the period, e.g. CSV-imported
+  history, so `traps_reporting <= traps` always.
+- Scope: `visible_cluster_ids`, the same as `GET /devices` and
+  `GET /dashboard/density`. Open to guests, who see public clusters only.
+- Tests: `tests/test_site_comparison.py`.
+
+---
+
+## 28. Feedback button and "You said, we did": `/feedback`
+
+Every signed-in member can send feedback from any dashboard page (the
+"Send feedback" button in the sidebar and on the Feedback page). Admins
+triage it; items marked "changed" carry a public note listed for every member.
+
+| Method + path | Who | Notes |
+|---|---|---|
+| `POST /feedback` | USER, ADMIN, SUPER_ADMIN (guests/no token: 401/403) | body `{type, message, page?}`; 201 → the caller's view. Rate limit 5/min per user (429) |
+| `GET /feedback/mine` | members | the caller's own submissions, newest first (bare array) |
+| `GET /feedback/changelog?page=&page_size=` | members | `Page` of `{type, change_note, change_version, changed_at}` for status `CHANGED` only, newest `changed_at` first. Never the sender, the raw message or the row id |
+| `GET /feedback?page=&page_size=&status=&type=` | ADMIN (own cluster), SUPER_ADMIN (all) | `Page` of the full row plus `sender_user_id`, `sender_name`, `sender_email` (null once the account is deleted), `cluster_id` |
+| `PATCH /feedback/{id}` | same scope; outside it (or missing) 404 | body `{status, change_note?, change_version?}` |
+
+- `type`: `PROBLEM` `SUGGESTION` `QUESTION` `OTHER`. `message` 5–2000
+  characters after trimming; `page` optional, blank = none, else a dashboard
+  path: starts with `/`, only `A-Z a-z 0-9 / _ - . [ ] ? = &`, at most 300.
+  422 otherwise.
+- `status`: `NEW` (initial only) → `ACKNOWLEDGED` / `CHANGED` / `WONT_CHANGE`
+  / `DUPLICATE`. An admin may set any of the four from any status (so a
+  mistake can be undone). `CHANGED` needs `change_note` (5–500, public: shown
+  to every member) and takes an optional `change_version` (at most 50);
+  `changed_at` is stamped then. Re-sending `CHANGED` with an edited note or
+  version updates them but keeps `changed_at` (the entry keeps its place).
+  Moving an item off `CHANGED` clears `change_note`, `change_version` and
+  `changed_at`, and drops it from the change log. Setting the status it
+  already has with nothing edited is a no-op (200, no audit row).
+- Scope: `cluster_id` is the sender's cluster when they sent it. A cluster
+  admin sees and updates only their cluster's feedback; feedback from a
+  cluster-less sender is super-admin only.
+- Deleting a user keeps their feedback and its change-log entry:
+  `sender_user_id` (and `status_updated_by_user_id`) are `ON DELETE SET NULL`.
+- Audit: every status change writes `FEEDBACK_STATUS_CHANGED`
+  (`target_type: feedback`, `detail: {before, after}`); an edited note on an
+  item already `CHANGED` writes `{before: CHANGED, after: CHANGED, note_changed: true}`.
+- Notifications: in-app, plus web push when the recipient has push on. Never
+  email (these types are not CRITICAL and not in `EMAIL_AUTO_TYPES`).
+  `FEEDBACK_SUBMITTED` goes to every super admin and the sender's cluster
+  admins, never to the sender; it names the type and sender only — no
+  message, no page. Admins can mute it with the `admin_alerts` preference.
+  `FEEDBACK_UPDATED` goes to the sender when the status becomes `CHANGED`
+  (with the public note) or `WONT_CHANGE`, not on later note edits; it is not
+  preference-gated, like the other replies to a user's own request
+  (`USER_APPROVED`, `ROLE_CHANGED`).
+- Migration `d5e6f7a8b9c0` (after `c4d5e6f7a8b9`): `feedback` table, and the
+  two notification types on Postgres.
+- Tests: `tests/test_feedback.py`.
+
+---
+
+## 29. Page load time: `POST /metrics/page-load`
+
+The "Page load time" system-performance measure (inside `GET /model-performance`)
+is now measured instead of `not_measured`.
+
+| Method + path | Who | Notes |
+|---|---|---|
+| `POST /metrics/page-load` | USER, ADMIN, SUPER_ADMIN (no token / invalid token: 401; guest principal: 403) | body `{path, load_ms}`; 204, no body. Rate limit 10/min per user (429) |
+
+- Sent by the browser once per full page load (opening or refreshing a page),
+  from Navigation Timing: `load_ms` = `loadEventEnd` minus `activationStart`
+  when set (prerendered page), else `startTime`. Moving between pages inside
+  the dashboard is not a page load and sends nothing. The browser also sends
+  nothing for guests, when the page that loaded is not the one shown, or when
+  the dashboard rendered over 10 s after the load (e.g. after signing in).
+- `path` must be a dashboard page: it is matched segment by segment against
+  the route list in `app/monitoring/page_load.py` (`ROUTES`, one per page
+  under `mosquito_dashboard_fe/app/(dashboard)`; update it when a page is
+  added, a test fails otherwise). A segment in an `[id]` position is stored as
+  `[id]` whatever it held (`/devices/42`, `/devices/<uuid>` → `/devices/[id]`),
+  so raw ids are never stored; one trailing `/` is ignored. Unknown pages, a
+  query string (`?`) or fragment (`#`), an empty id, or over 200 characters:
+  422. `load_ms`: integer 1–600000, else 422; nothing is clamped.
+- Stored in a new `page_load` table (`id`, `path`, `load_ms`, `recorded_at`
+  naive UTC). No user id, no IP. No retention job yet.
+- Measure `load_time` (unit `s`, shown to every role that sees the list):
+  `value` = median of all loads with `recorded_at` in the report window (both
+  ends inclusive), in seconds to 2 places. ADMIN and SUPER_ADMIN also get
+  `rows`, one per page route, sorted by route: median seconds, `detail`
+  "N load(s)", plus ", slowest 10% over X s" (90th percentile) once a route
+  has 10 or more loads. USER gets `rows: []`. No loads in the window:
+  `status: no_data`, `value: null`, `rows: []`.
+- The Model performance page now lists the system measures (except the
+  `target_*` entries, which are its Accuracy targets section).
+- Migration `e6f7a8b9c0d1` (after `d5e6f7a8b9c0`): `page_load` table.
+- Tests: `tests/test_page_load.py`.
+
+---
+
 ## Files changed (summary)
 
 | Area | Files |
@@ -1261,6 +1420,10 @@ still accepted; late rows are now flagged. Thresholds live in one place,
 | System performance | `app/monitoring/system_performance.py`, `app/monitoring/{model_performance,device_health}.py`, `tests/test_system_performance.py`, `tests/test_model_performance.py`; FE: `app/(dashboard)/model-performance/page.tsx`, `queries/monitoring/monitoringQueries.ts` |
 | Dashboard charts | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `app/service/dashboard_service.py` |
 | Late uploads | `app/device/late_upload.py`, `app/device/schema.py`, `app/api_access/queries.py`, `app/device/imports.py`, `docs/public_api.md`, `tests/test_late_uploads.py`; FE: `components/tables/LateBadge.tsx`, `components/tables/{SensorDataTable,HistoricalDataTable}.tsx`, `app/(dashboard)/map/sensor/[id]/page.tsx`, `types/api.ts`, `queries/mosquito_data/mosquitoDeviceQueries.tsx`, `hooks/imports.ts` |
+| Map density layer | `app/dashboard/routes.py`, `app/dashboard/schema.py`, `tests/test_map_density.py`; FE: `components/map/DensityLayer.tsx`, `components/map/MapClient.tsx`, `app/(dashboard)/map/page.tsx`, `hooks/dashboard.ts`, `queries/dashboard/dashboardQueries.ts` |
+| Site comparison | `app/dashboard/sites.py`, `app/dashboard/reporting.py`, `app/core/main.py`, `tests/test_site_comparison.py`; FE: `app/(dashboard)/site-comparison/page.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx` (comment), `lib/csv.ts` (optional no-timestamp filename), `components/Charts/HourlyActivityChart.tsx` (exports genus colours), `hooks/sites.ts`, `queries/dashboard/sitesQueries.ts` |
+| Feedback | `app/feedback/{models,routes}.py`, `app/notification/{enums,events}.py`, `app/audit/models.py`, `app/core/main.py`, `alembic/versions/d5e6f7a8b9c0_add_feedback.py`, `tests/test_feedback.py`; FE: `app/(dashboard)/feedback/page.tsx`, `app/(dashboard)/feedback/manage/page.tsx`, `components/feedback/{FeedbackButton,StatusBadge}.tsx`, `components/layout/Sidebar.tsx`, `app/(dashboard)/layout.tsx`, `hooks/feedback.ts`, `queries/feedback/feedbackQueries.ts`, `actions/feedbackMutation.ts` |
+| Page load time | `app/monitoring/page_load.py`, `app/monitoring/system_performance.py`, `app/core/main.py`, `alembic/env.py`, `alembic/versions/e6f7a8b9c0d1_add_page_load.py`, `tests/test_page_load.py`, `tests/test_system_performance.py`; FE: `components/PageLoadReporter.tsx`, `app/(dashboard)/layout.tsx`, `app/(dashboard)/model-performance/page.tsx` (System performance section), `queries/monitoring/monitoringQueries.ts` |
 
 ---
 

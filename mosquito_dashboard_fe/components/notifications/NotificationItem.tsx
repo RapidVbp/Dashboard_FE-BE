@@ -19,11 +19,12 @@ import {
   UserRound,
   WifiOff,
 } from "lucide-react";
-import { timeAgo } from "@/lib/date";
+import { formatDuration, timeAgo } from "@/lib/date";
 import type {
   Notification,
   NotificationCategory,
   NotificationSeverity,
+  NotificationStatus,
 } from "@/queries/notification/notificationQueries";
 
 // Pre-rendered elements (Sidebar navItems pattern) — keeps icon selection a
@@ -68,6 +69,30 @@ const SEVERITY_LABELS: Record<NotificationSeverity, string> = {
   INFO: "Info",
 };
 
+// Backend "closed" is shown as "Handled", the word the rest of the UI uses.
+const STATUS_BADGES: Record<NotificationStatus, { label: string; className: string }> = {
+  opened: { label: "Open", className: "bg-amber-100 text-amber-800" },
+  acknowledged: { label: "Acknowledged", className: "bg-primary/10 text-primary" },
+  closed: { label: "Handled", className: "bg-green-100 text-green-700" },
+};
+
+// "Acknowledged by Ama · 2h ago · after 1 h 5 min"; a null name (user since
+// removed) reads "unknown", a null/unusable duration is left out.
+function stampLine(verb: string, at: string, name: string | null, seconds: number | null): string {
+  const duration = seconds == null ? "" : formatDuration(seconds);
+  const after = duration ? ` · after ${duration}` : "";
+  return `${verb} by ${name ?? "unknown"} · ${timeAgo(at)}${after}`;
+}
+
+/** Server status, or derived from the stamps while the backend that sends
+ *  `status` isn't deployed. Null for informational notifications. */
+export function alertStatus(n: Notification): NotificationStatus | null {
+  if (!n.handleable) return null;
+  if (n.status) return n.status;
+  if (n.handled_at) return "closed";
+  return n.acknowledged_at ? "acknowledged" : "opened";
+}
+
 function resolveIcon(notification: Notification): React.ReactNode {
   if (notification.icon && ICON_HINTS[notification.icon]) {
     return ICON_HINTS[notification.icon];
@@ -92,6 +117,8 @@ export default function NotificationItem({
 }: NotificationItemProps) {
   const icon = resolveIcon(notification);
   const unread = !notification.read_at;
+  const statusValue = alertStatus(notification);
+  const status = statusValue ? STATUS_BADGES[statusValue] : null;
 
   return (
     <div
@@ -142,17 +169,16 @@ export default function NotificationItem({
           {notification.body || "—"}
         </p>
 
-        <div className="flex items-center gap-2 mt-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5">
           <span className="text-xs text-gray-400 font-mulish">
             {timeAgo(notification.created_at)}
           </span>
           {unread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" aria-hidden />}
-          {notification.handled_at && (
-            <span className="flex items-center gap-1 text-[11px] font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded-full min-w-0">
-              <CircleCheck size={12} className="shrink-0" />
-              <span className="truncate">
-                Handled by {notification.handled_by_name ?? "unknown"} · {timeAgo(notification.handled_at)}
-              </span>
+          {status && (
+            <span className={`flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${status.className}`}>
+              {statusValue === "closed" && <CircleCheck size={12} className="shrink-0" aria-hidden />}
+              <span className="sr-only">Status: </span>
+              {status.label}
             </span>
           )}
           {!compact && notification.archived_at && (
@@ -161,6 +187,17 @@ export default function NotificationItem({
             </span>
           )}
         </div>
+        {/* Stamp lines are page-only; the bell dropdown shows just the badge. */}
+        {!compact && notification.acknowledged_at && (
+          <p className="text-xs text-gray-500 mt-1 break-words">
+            {stampLine("Acknowledged", notification.acknowledged_at, notification.acknowledged_by_name, notification.time_to_acknowledge_s)}
+          </p>
+        )}
+        {!compact && notification.handled_at && (
+          <p className="text-xs text-gray-500 mt-1 break-words">
+            {stampLine("Handled", notification.handled_at, notification.handled_by_name, notification.time_to_close_s)}
+          </p>
+        )}
       </div>
 
       {actions}

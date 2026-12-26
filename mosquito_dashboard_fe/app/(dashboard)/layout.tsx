@@ -8,6 +8,7 @@ import Sidebar from "@/components/layout/Sidebar"
 import Navbar from "@/components/layout/Navbar"
 import InactivityTimeout from "@/components/auth/InactivityTimeout"
 import GuestBanner from "@/components/layout/GuestBanner"
+import PageLoadReporter, { skipPageLoadReport } from "@/components/PageLoadReporter"
 import { useUiStore } from "@/store/uiStore"
 
 interface DashboardLayoutProps {
@@ -26,12 +27,15 @@ const ROUTE_ROLES: { prefix: string; allow: Role[] }[] = [
   { prefix: "/approval", allow: ["SUPER_ADMIN"] },
   { prefix: "/system-health", allow: ["SUPER_ADMIN"] },
   { prefix: "/audit-logs", allow: ["SUPER_ADMIN"] },
+  { prefix: "/feedback/manage", allow: ["SUPER_ADMIN", "ADMIN"] },
   { prefix: "/reports", allow: ["SUPER_ADMIN", "ADMIN", "USER"] },
 ]
 
 // Guests may only browse the public read-only pages: Dashboard, Devices
-// (viewing, never add/edit) and the Data page's mosquito tab. Everything else redirects
-// home. (The backend rejects guest requests everywhere else anyway.)
+// (viewing, never add/edit) and the Historical Data page's mosquito tab. Everything else redirects
+// home. This list decides which pages guests can open: some backend endpoints
+// also answer guests, scoped to public clusters (e.g. GET /dashboard, /devices,
+// /dashboard/sites), even though their page is members-only here.
 function isGuestAllowedPath(pathname: string): boolean {
   if (pathname === "/") return true
   if (pathname === "/historical-data" || pathname.startsWith("/historical-data/")) return true
@@ -53,6 +57,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
   useEffect(() => {
     if (_hasHydrated && !accessToken && !isGuest) {
+      skipPageLoadReport()
       router.replace("/login")
     }
   }, [accessToken, isGuest, _hasHydrated, router])
@@ -64,10 +69,12 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
   useEffect(() => {
     if (guestBlocked) {
+      skipPageLoadReport()
       router.replace("/")
       return
     }
     if (accessToken && !roleLoading && role !== undefined && roleBlocked) {
+      skipPageLoadReport()
       router.replace("/")
     }
   }, [accessToken, roleLoading, role, roleBlocked, guestBlocked, router])
@@ -81,6 +88,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     <div style={{ display: "flex", minHeight: "100vh" }}>
       {/* Guests have no session to expire — the timeout would bounce them to login. */}
       {!isGuest && <InactivityTimeout />}
+      {/* Members only: the endpoint rejects guests. */}
+      {!isGuest && <PageLoadReporter />}
       {/* Hidden when printing (Reports page → Print / Save as PDF). */}
       <a
         href="#main"

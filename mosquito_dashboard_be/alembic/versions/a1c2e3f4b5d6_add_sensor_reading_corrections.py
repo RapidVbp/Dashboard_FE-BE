@@ -5,7 +5,7 @@ value, each change (with the value before it, who, when and why) is a row
 here. New table only; no backfill.
 
 Revision ID: a1c2e3f4b5d6
-Revises: e6f7a8b9c0d1
+Revises: 2c3d4e5f6071
 Create Date: 2026-12-26 00:00:00.000000
 
 """
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'a1c2e3f4b5d6'
-down_revision: Union[str, Sequence[str], None] = 'e6f7a8b9c0d1'
+down_revision: Union[str, Sequence[str], None] = '2c3d4e5f6071'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

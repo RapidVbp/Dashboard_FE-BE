@@ -3,11 +3,13 @@ import "leaflet/dist/leaflet.css";
 import "leaflet-defaulticon-compatibility";
 import "leaflet-defaulticon-compatibility/dist/leaflet-defaulticon-compatibility.css";
 import L from "leaflet";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MapPin,Tag } from "lucide-react";
 import type { Device } from "@/types/api";
 import type { GeoLocation } from "@/components/map/LocationSearch";
 import DetectorWarning from "@/components/devices/DetectorWarning";
+import { DensityCircles, DensityPanel, type DensityPoint } from "@/components/map/DensityLayer";
+import { useDensity } from "@/hooks/dashboard";
 
 type LatLng = [number, number];
 
@@ -24,6 +26,8 @@ export type MapClientProps = {
   fitToDevices?: boolean;
   /** Where the +/− buttons sit; move them off a corner the page covers. */
   zoomControlPosition?: L.ControlPosition;
+  /** Offer the "Mosquito density" layer toggle (off by default). */
+  densityControl?: boolean;
 };
 
 function normalizeCoordinate(value: unknown, maxAbs: number): number | null {
@@ -152,13 +156,31 @@ function KeepSized() {
   return null;
 }
 
-export default function MapClient({ position, zoom, devices = [], selectedDevice, onMarkerClick, flyToLocation, embedded = false, fitToDevices = false, zoomControlPosition = "topleft" }: MapClientProps) {
+export default function MapClient({ position, zoom, devices = [], selectedDevice, onMarkerClick, flyToLocation, embedded = false, fitToDevices = false, zoomControlPosition = "topleft", densityControl = false }: MapClientProps) {
   const devicesWithLatLng = useMemo(
     () => devices
       .map((device) => ({ device, latLng: getDeviceLatLng(device) }))
       .filter((entry): entry is { device: Device; latLng: LatLng } => entry.latLng !== null),
     [devices]
   );
+
+  const [densityOn, setDensityOn] = useState(false);
+  const [densityDays, setDensityDays] = useState(30);
+  const density = useDensity(densityDays, densityControl && densityOn);
+  // Only traps on this map (filters applied, coordinates known). Absent from
+  // the response = sent nothing in the window = no data, never 0.
+  const { densityPoints, noData } = useMemo(() => {
+    const counts = new Map(density.data?.devices.map((d) => [d.device_id, d.count]));
+    const densityPoints: DensityPoint[] = [];
+    const noData: Device[] = [];
+    for (const { device, latLng } of devicesWithLatLng) {
+      const count = counts.get(device.id);
+      if (count === undefined) noData.push(device);
+      else densityPoints.push({ device, latLng, count });
+    }
+    return { densityPoints, noData };
+  }, [density.data, devicesWithLatLng]);
+  const showDensity = densityControl && densityOn && density.isSuccess;
 
   useEffect(() => {
     const invalid = devices.filter((d) => !getDeviceLatLng(d));
@@ -179,12 +201,28 @@ export default function MapClient({ position, zoom, devices = [], selectedDevice
     // isolation: Leaflet panes use z-index 400–1000; keep them from painting over the app's top bar.
     <div style={{ position: "relative", height: "100%", width: "100%", isolation: "isolate" }}>
       <div
-        className="font-mulish"
+        className="flex flex-col items-end gap-2"
         style={{
           position: "absolute",
           bottom: 28, // clear of the Leaflet attribution line
           right: 16,
           zIndex: 1000,
+        }}
+      >
+      {densityControl && (
+        <DensityPanel
+          on={densityOn}
+          onToggle={() => setDensityOn((v) => !v)}
+          days={densityDays}
+          onDays={setDensityDays}
+          points={densityPoints}
+          noData={noData}
+          status={density.isError ? "error" : density.isSuccess ? "ready" : "loading"}
+        />
+      )}
+      <div
+        className="font-mulish"
+        style={{
           background: "rgba(255,255,255,0.95)",
           borderRadius: 8,
           padding: "8px 12px",
@@ -202,6 +240,7 @@ export default function MapClient({ position, zoom, devices = [], selectedDevice
           Offline
         </div>
       </div>
+      </div>
       <MapContainer
         center={position}
         zoom={zoom}
@@ -216,6 +255,8 @@ export default function MapClient({ position, zoom, devices = [], selectedDevice
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+
+      {showDensity && <DensityCircles points={densityPoints} days={densityDays} />}
 
       {devicesWithLatLng.map(({ device, latLng }) => (
         <Marker

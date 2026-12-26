@@ -269,11 +269,17 @@ export type ModelPerformanceReport = {
     /** staff "other" genus / "unknown" sex, never matched */
     staff_only: number;
   };
-  targets: {
+  targets: { name: string; target_pct: number; status: "not_measurable_yet" | "not_reported"; reason: string }[];
+  /** System performance list; value null = not known, never 0-filled. */
+  system: {
+    key: string;
     name: string;
-    target_pct: number;
-    status: "not_measurable_yet" | "not_reported";
-    reason: string;
+    value: number | null;
+    unit: string | null;
+    status: "measured" | "not_measured" | "no_data";
+    period: string;
+    how: string;
+    rows: { label: string; value: number | null; detail: string | null }[];
   }[];
 };
 
