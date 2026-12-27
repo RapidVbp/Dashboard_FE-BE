@@ -19,7 +19,7 @@ class User(Base):
     # Per-user choice for every role, admins included (toggled via
     # /auth/me/two-factor); login challenges only when this is set AND the
     # app-wide switch (app_settings.two_factor_login_enabled) is on.
-    two_factor_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    two_factor_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # Bumped on password reset / role change / deactivation / 2FA enable —
     # tokens carry it as "ver", so a bump invalidates every existing session.
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

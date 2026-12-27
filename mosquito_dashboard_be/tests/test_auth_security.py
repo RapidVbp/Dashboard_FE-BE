@@ -159,8 +159,7 @@ class TestTwoFactor:
                            ).status_code == 200
 
     def test_plain_user_opt_in_flow(self, client, db_session, make_user, sent_codes):
-        user = make_user(password=PASSWORD)
-        # No 2FA by default.
+        user = make_user(password=PASSWORD)  # fixture opts out of the default
         assert "access_token" in _login(client, user.email).json()
         # Enable via the real token (self-service endpoint requires auth).
         token = _login(client, user.email).json()["access_token"]
@@ -191,6 +190,27 @@ class TestTwoFactor:
         assert res.json()["two_factor_enabled"] is False
         # Next login: straight to tokens, no challenge.
         assert "access_token" in _login(client, admin.email).json()
+
+    def test_new_account_has_two_factor_on_by_default(self, db_session):
+        from app.authentication.models import User
+        user = User(email="fresh@example.com", first_name="F", last_name="U",
+                    hashed_password="x", role=UserRole.USER)
+        db_session.add(user)
+        db_session.commit()
+        db_session.refresh(user)
+        assert user.two_factor_enabled is True
+
+    def test_cli_switch_turns_two_factor_off_app_wide(self, client, db_session, make_user):
+        from app.core.app_settings import two_factor_login_enabled
+        from utils.set_two_factor import set_two_factor
+        admin = make_user(role=UserRole.SUPER_ADMIN, password=PASSWORD, two_factor_enabled=True)
+        set_two_factor(db_session, False)
+        assert two_factor_login_enabled(db_session) is False
+        assert "access_token" in _login(client, admin.email).json()
+        set_two_factor(db_session, True)
+        assert _login(client, admin.email).json()["two_factor_required"] is True
+        assert db_session.query(AuditLog).filter(
+            AuditLog.action == AuditAction.TWO_FACTOR_GLOBAL_TOGGLED).count() == 2
 
     def test_admin_without_flag_logs_in_directly(self, client, db_session, make_user):
         admin = make_user(role=UserRole.ADMIN, password=PASSWORD)
@@ -725,6 +745,7 @@ class TestClusterlessAdminManagesNobody:
         res = client.post("/auth/register", json=self._new_user())
         assert res.status_code == 201
         assert res.json()["cluster_id"] == cluster.id
+        assert res.json()["two_factor_enabled"] is True  # on by default
         # Asking for ADMIN, or another cluster, is overridden: a plain user here.
         res = client.post("/auth/register", json={**self._new_user(), "role": "ADMIN",
                                                   "cluster_id": make_cluster().id})
