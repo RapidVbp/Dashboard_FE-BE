@@ -393,10 +393,61 @@ Then, in GitHub (repo Settings):
 Delete `github_deploy_key` from your computer once it is in GitHub. To revoke
 access, remove its line from `authorized_keys`.
 
+### Test deploy
+
+Every push to the `test` branch goes through the same CI and the same script to
+the test stack (`docker-compose.test.yml` in both apps, API on 8001, frontend on
+3001, behind `deploy/nginx-test.conf`). The script deploys `test` when it is
+installed under the name `mosquito-deploy-test`, from its own checkout at
+`/srv/Dashboard/dashboard-test`, so it never touches the live checkout. Its log
+is `/var/log/mosquito_test-deploy.log`, and its dumps are named
+`mosquito_test_predeploy_*`. The test stack has login codes turned off
+(`TWO_FACTOR_DISABLED`).
+
+One-time setup, on the server as root:
+
+```bash
+sudo -u kelvin -H git clone -b test git@github.com:RapidVbp/Dashboard_FE-BE.git /srv/Dashboard/dashboard-test
+cd /srv/Dashboard/dashboard-test
+# Gitignored files the test stack needs. The test broker shares the live
+# broker's passwd/acl, and compose reads MQTT_USERNAME/MQTT_PASSWORD from .env.
+cp /srv/Dashboard/dashboard/mosquito_dashboard_be/.env mosquito_dashboard_be/.env
+cp /srv/Dashboard/dashboard/mosquito_dashboard_be/mosquitto/config/passwd mosquito_dashboard_be/mosquitto/config/
+chown 1883:1883 mosquito_dashboard_be/mosquitto/config/passwd; chmod 640 mosquito_dashboard_be/mosquitto/config/passwd
+chmod o+x mosquito_dashboard_be/mosquitto/config
+# and mosquito_dashboard_be/.env.test + mosquito_dashboard_fe/.env.test
+# (the test API URL), copied from wherever the test stack ran before.
+
+install -o root -g root -m 755 mosquito_dashboard_be/deploy/deploy.sh /usr/local/sbin/mosquito-deploy-test
+echo 'kelvin ALL=(root) NOPASSWD: /usr/local/sbin/mosquito-deploy-test' > /etc/sudoers.d/mosquito-deploy-test
+chmod 440 /etc/sudoers.d/mosquito-deploy-test && visudo -cf /etc/sudoers.d/mosquito-deploy-test
+```
+
+If the test stack already runs from the live checkout, stop it there first
+(`docker compose -f docker-compose.test.yml down` in each app, no `-v`). The
+compose project names stay the same, so the test database volume carries over.
+
+Make a **second** key (`ssh-keygen -t ed25519 -N '' -C github-deploy-test -f ./github_deploy_test_key`)
+and add it to `authorized_keys` with the test command:
+
+```
+restrict,command="sudo /usr/local/sbin/mosquito-deploy-test deploy \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAA...(github_deploy_test_key.pub) github-deploy-test
+```
+
+In GitHub, create an environment called `test`, restricted to the `test`
+branch, with the same four secrets (`DEPLOY_SSH_KEY` = the test key). Then
+add the variable `DEPLOY_TEST_ENABLED` = `true`.
+
+If `test` is force-pushed, the script refuses, because the checkout's commit
+is no longer on `origin/test`. Reset it by hand:
+`sudo -u kelvin -H git -C /srv/Dashboard/dashboard-test reset --hard origin/test`
+after a fetch.
+
 **What this trusts:** anyone who can push to `main` can already run code as
 root through the Dockerfiles, and anyone with a shell as `kelvin` can now run
 the deploy as root. Protect `main` (pull requests and passing checks required)
-and the `kelvin` account accordingly.
+and the `kelvin` account accordingly. The same goes for `test`: a push there
+also runs as root on the same server, so protect it like `main`.
 
 ## API documentation
 

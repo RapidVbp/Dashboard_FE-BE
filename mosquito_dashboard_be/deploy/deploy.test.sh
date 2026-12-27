@@ -90,4 +90,32 @@ run deploy >/dev/null   # no sha: origin/main
 [ "$(ls "$tmp/backups"/mosquito_predeploy_*.sql.gz | wc -l)" -eq 2 ]
 [ -z "$(ls -A "$tmp/backups" | grep partial || true)" ]
 
+# 8. Installed as mosquito-deploy-test: the test branch, the test compose
+#    files and database, ports 8001/3001; a commit only on main is refused.
+git -C "$tmp/work" checkout -q -b test
+git -C "$tmp/work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m t1
+git -C "$tmp/work" push -q origin test
+git clone -q -b test "$tmp/origin.git" "$tmp/server-test"
+git -C "$tmp/work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m t2
+git -C "$tmp/work" push -q origin test
+tnew=$(git -C "$tmp/work" rev-parse HEAD)
+ln -s "$here/deploy.sh" "$tmp/mosquito-deploy-test"
+runt() { DEPLOY_DETACHED=1 REPO="$tmp/server-test" BACKUP_DIR="$tmp/backups" LOCK="$tmp/lock" "$tmp/mosquito-deploy-test" "$@"; }
+git -C "$tmp/work" checkout -q main
+git -C "$tmp/work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m main-only
+git -C "$tmp/work" push -q origin main
+if runt deploy "$(git -C "$tmp/work" rev-parse HEAD)" >/dev/null 2>&1; then echo "FAIL: test deployed a main-only commit"; exit 1; fi
+: > "$LOG"
+out=$(runt deploy "$tnew")
+grep -qx "deployed $tnew" <<<"$out"
+[ "$(git -C "$tmp/server-test" rev-parse HEAD)" = "$tnew" ]
+diff <(grep -v '^curl' "$LOG" | cut -d' ' -f1,3-) - <<'X'
+mosquito_dashboard_be compose -f docker-compose.test.yml exec -T db pg_dump -U mosquito mosquito_dashboard_test
+mosquito_dashboard_be compose -f docker-compose.test.yml up -d --build
+mosquito_dashboard_fe compose -f docker-compose.test.yml up -d --build
+mosquito_dashboard_fe image prune -f
+X
+grep -q 'curl http://127.0.0.1:8001/' "$LOG" && grep -q 'curl http://127.0.0.1:3001/login' "$LOG"
+ls "$tmp/backups"/mosquito_test_predeploy_*.sql.gz >/dev/null
+
 echo "ok"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Deploys one commit of main to this server: pull, back up the database,
+# Deploys one commit of main (or of test, see below) to this server: pull, back up the database,
 # rebuild the API (its container runs `alembic upgrade head` on start), wait
 # for it, then rebuild the frontend and wait for it. Exits non-zero on any
 # failure, so the GitHub deploy job goes red.
@@ -11,15 +11,28 @@
 # Installed root-owned at /usr/local/sbin/mosquito-deploy and reached from
 # GitHub only through a forced-command SSH key that always passes `deploy`:
 # see README.md, "Automatic deploy".
+#
+# Installed a second time as /usr/local/sbin/mosquito-deploy-test, it deploys
+# the test branch instead: its own checkout, docker-compose.test.yml, ports
+# 8001/3001. The name decides, not an argument or env var, so the forced-command
+# key for test can never reach the live stack.
 # ponytail: no automatic rollback on failure; run `rollback` by hand.
 set -euo pipefail
 
-REPO="${REPO:-/srv/Dashboard/dashboard}"
+if [[ "$(basename "$0")" == *-test ]]; then
+  BRANCH=test NAME=mosquito_test COMPOSE_FILE=docker-compose.test.yml
+  DB=mosquito_dashboard_test API_PORT=8001 FE_PORT=3001
+  REPO="${REPO:-/srv/Dashboard/dashboard-test}"
+else
+  BRANCH=main NAME=mosquito COMPOSE_FILE=docker-compose.yml
+  DB=mosquito_dashboard API_PORT=8000 FE_PORT=3000
+  REPO="${REPO:-/srv/Dashboard/dashboard}"
+fi
 REPO_USER="${REPO_USER:-kelvin}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/mosquito}"
 KEEP_PREDEPLOY="${KEEP_PREDEPLOY:-5}"
-LOCK="${LOCK:-/run/mosquito-deploy.lock}"
-LOG_FILE="${LOG_FILE:-/var/log/mosquito-deploy.log}"
+LOCK="${LOCK:-/run/$NAME-deploy.lock}"
+LOG_FILE="${LOG_FILE:-/var/log/$NAME-deploy.log}"
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 
@@ -50,21 +63,21 @@ fi
 git_() { sudo -u "$REPO_USER" -H git -C "$REPO" "$@"; }
 
 # Root runs Docker in this checkout, which REPO_USER can write to. Anything
-# here that is not exactly a commit of main (hand edits, untracked files such
+# here that is not exactly a commit of $BRANCH (hand edits, untracked files such
 # as a docker-compose.override.yml, local commits) would run as root: refuse.
 if [ -n "$(git_ status --porcelain)" ]; then
   echo "the checkout has changes or untracked files; not deploying:" >&2
   git_ status --short >&2
   exit 1
 fi
-git_ fetch --quiet origin main
-git_ merge-base --is-ancestor HEAD origin/main ||
-  { echo "the checkout has commits that are not on origin/main; not deploying" >&2; exit 1; }
+git_ fetch --quiet origin "$BRANCH"
+git_ merge-base --is-ancestor HEAD "origin/$BRANCH" ||
+  { echo "the checkout has commits that are not on origin/$BRANCH; not deploying" >&2; exit 1; }
 
 old=$(git_ rev-parse HEAD)
-target=$(git_ rev-parse "${target:-origin/main}^{commit}")
-git_ merge-base --is-ancestor "$target" origin/main ||
-  { echo "$target is not on main; not deploying" >&2; exit 1; }
+target=$(git_ rev-parse "${target:-origin/$BRANCH}^{commit}")
+git_ merge-base --is-ancestor "$target" "origin/$BRANCH" ||
+  { echo "$target is not on $BRANCH; not deploying" >&2; exit 1; }
 
 if [ "$mode" = deploy ]; then
   # A queued older run must never move production backwards.
@@ -90,7 +103,7 @@ wait_for() {  # url, name
 
 # Only the committed compose file: an override file or COMPOSE_FILE in .env
 # must not change what root runs.
-compose() { docker compose -f docker-compose.yml "$@"; }
+compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
 
 cd "$REPO/mosquito_dashboard_be"
 
@@ -100,20 +113,20 @@ cd "$REPO/mosquito_dashboard_be"
 umask 077
 mkdir -p "$BACKUP_DIR"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-dump="$BACKUP_DIR/mosquito_predeploy_$stamp.sql.gz"
+dump="$BACKUP_DIR/${NAME}_predeploy_$stamp.sql.gz"
 tmp=$(mktemp "$BACKUP_DIR/.partial.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
-compose exec -T db pg_dump -U mosquito mosquito_dashboard | gzip > "$tmp"
+compose exec -T db pg_dump -U mosquito "$DB" | gzip > "$tmp"
 mv "$tmp" "$dump"
 echo "database backed up to $dump"
-ls -1t "$BACKUP_DIR"/mosquito_predeploy_*.sql.gz | tail -n +"$((KEEP_PREDEPLOY + 1))" | xargs -r rm -f
+ls -1t "$BACKUP_DIR"/"${NAME}"_predeploy_*.sql.gz | tail -n +"$((KEEP_PREDEPLOY + 1))" | xargs -r rm -f
 
 compose up -d --build
-wait_for http://127.0.0.1:8000/ "API"
+wait_for "http://127.0.0.1:$API_PORT/" "API"
 
 cd "$REPO/mosquito_dashboard_fe"
 compose up -d --build
-wait_for http://127.0.0.1:3000/login "frontend"
+wait_for "http://127.0.0.1:$FE_PORT/login" "frontend"
 
 docker image prune -f >/dev/null
 echo "deployed $target"
