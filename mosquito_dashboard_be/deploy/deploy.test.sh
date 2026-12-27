@@ -66,6 +66,7 @@ CURL_FAIL=8000 refuses deploy "$new"
 out=$(run deploy "$new")
 grep -qx "deployed $new" <<<"$out"
 diff <(grep docker "$LOG" | cut -d' ' -f1,3-) - <<'X'
+mosquito_dashboard_be compose -f docker-compose.yml up -d --wait db
 mosquito_dashboard_be compose -f docker-compose.yml exec -T db pg_dump -U mosquito mosquito_dashboard
 mosquito_dashboard_be compose -f docker-compose.yml up -d --build
 mosquito_dashboard_fe compose -f docker-compose.yml up -d --build
@@ -110,6 +111,7 @@ out=$(runt deploy "$tnew")
 grep -qx "deployed $tnew" <<<"$out"
 [ "$(git -C "$tmp/server-test" rev-parse HEAD)" = "$tnew" ]
 diff <(grep -v '^curl' "$LOG" | cut -d' ' -f1,3-) - <<'X'
+mosquito_dashboard_be compose -f docker-compose.test.yml up -d --wait db
 mosquito_dashboard_be compose -f docker-compose.test.yml exec -T db pg_dump -U mosquito mosquito_dashboard_test
 mosquito_dashboard_be compose -f docker-compose.test.yml up -d --build
 mosquito_dashboard_fe compose -f docker-compose.test.yml up -d --build

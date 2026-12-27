@@ -116,6 +116,10 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 dump="$BACKUP_DIR/${NAME}_predeploy_$stamp.sql.gz"
 tmp=$(mktemp "$BACKUP_DIR/.partial.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
+# On a stack's first deploy (or after a reboot that left it down) the database
+# is not running yet and `exec` would fail; start it and wait for its
+# healthcheck. A no-op when it is already up.
+compose up -d --wait db
 compose exec -T db pg_dump -U mosquito "$DB" | gzip > "$tmp"
 mv "$tmp" "$dump"
 echo "database backed up to $dump"
