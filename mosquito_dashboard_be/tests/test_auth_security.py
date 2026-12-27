@@ -212,6 +212,16 @@ class TestTwoFactor:
         assert db_session.query(AuditLog).filter(
             AuditLog.action == AuditAction.TWO_FACTOR_GLOBAL_TOGGLED).count() == 2
 
+    def test_test_stack_flag_turns_two_factor_off(self, client, db_session, make_user, monkeypatch):
+        from app.core import app_settings
+        from app.core.config import settings
+        from utils.set_two_factor import set_two_factor
+        admin = make_user(role=UserRole.SUPER_ADMIN, password=PASSWORD, two_factor_enabled=True)
+        set_two_factor(db_session, True)
+        monkeypatch.setattr(settings, "TWO_FACTOR_DISABLED", True)
+        app_settings.invalidate()
+        assert "access_token" in _login(client, admin.email).json()
+
     def test_admin_without_flag_logs_in_directly(self, client, db_session, make_user):
         admin = make_user(role=UserRole.ADMIN, password=PASSWORD)
         body = _login(client, admin.email).json()

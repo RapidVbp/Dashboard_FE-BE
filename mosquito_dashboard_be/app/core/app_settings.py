@@ -11,6 +11,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.config import settings
 from app.core.database import Base, SessionLocal
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,8 @@ def _load(session) -> dict[str, bool]:
     for row in session.query(AppSetting).all():
         if row.name in values:
             values[row.name] = str(row.value).strip().lower() in ("1", "true", "yes", "on")
+    if settings.TWO_FACTOR_DISABLED:
+        values[TWO_FACTOR_LOGIN_ENABLED] = False
     return values
 
 
