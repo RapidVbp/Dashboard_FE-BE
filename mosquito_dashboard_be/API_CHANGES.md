@@ -878,6 +878,11 @@ Implemented after a three-agent design review (security / architecture / FE).
 Migration: `alembic/versions/b4c5d6e7f8a9_add_spec_gap_features.py` (`alembic upgrade head`).
 
 ### FR-4 — Email-OTP two-factor authentication
+> **Update (Dec 2026, migration `d7e8f9a0b1c2`):** 2FA is now **on by default for every
+> account**, existing and new. Each user can still turn it off via `POST /auth/me/two-factor`,
+> and the super admin's app-wide switch is unchanged. If code emails can't be delivered, switch
+> it off from the server: `uv run python -m utils.set_two_factor off`. The text below predates this.
+
 - **Mandatory for ADMIN/SUPER_ADMIN**, opt-in for USER (`users.two_factor_enabled`,
   toggled ONLY via `POST /auth/me/two-factor` {enabled, current_password} — deliberately
   not part of `PATCH /users/{id}`).

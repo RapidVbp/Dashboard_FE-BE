@@ -1,14 +1,17 @@
 name: Deploy
 
-# Every push to main: run both CI workflows, and only if both pass, SSH to the
-# production VPS and run its deploy script. The SSH key is a forced-command
+# Every push to main (or test): run both CI workflows, and only if both pass,
+# SSH to the VPS and run its deploy script. main goes to the live site through
+# the `production` environment; test goes to the test stack
+# (test.mosquitosurveillancedashboard.website) through the `test` environment,
+# whose key can only run the test deploy. The SSH key is a forced-command
 # key: the server only ever runs `mosquito-deploy deploy <sha>`, with the sha
 # this job sends (the commit CI just passed).
 # One-time server setup and the secrets: mosquito_dashboard_be/README.md,
 # "Automatic deploy".
 on:
   push:
-    branches: [main]
+    branches: [main, test]
   # Redeploy main by hand (Actions tab > Deploy > Run workflow).
   workflow_dispatch:
 
@@ -26,21 +29,25 @@ jobs:
     # Off until the server is set up: set the repository variable
     # DEPLOY_ENABLED to true (Settings > Secrets and variables > Actions >
     # Variables). Until then this job shows as skipped, not failed.
-    if: vars.DEPLOY_ENABLED == 'true'
+    # test has its own switch, DEPLOY_TEST_ENABLED, for the same reason.
+    if: github.ref_name == 'main' && vars.DEPLOY_ENABLED == 'true' || github.ref_name == 'test' && vars.DEPLOY_TEST_ENABLED == 'true'
     runs-on: ubuntu-latest
     # Never two deploys at once; a newer push waits for the running one. Only
     # this job queues, so CI for a newer push still runs meanwhile. Each run
     # deploys its own commit (github.sha) and the server refuses to go back.
     concurrency:
-      group: deploy-production
+      group: deploy-${{ github.ref_name }}
       cancel-in-progress: false
     # Secrets live on this environment. Adding required reviewers to it in
     # Settings > Environments turns every deploy into a one-click approval.
     environment:
-      name: production
-      url: https://mosquitosurveillancedashboard.website
+      name: ${{ github.ref_name == 'main' && 'production' || 'test' }}
+      url: ${{ steps.site.outputs.url }}
     timeout-minutes: 30
     steps:
+      - id: site
+        run: echo "url=https://${{ github.ref_name == 'test' && 'test.' || '' }}mosquitosurveillancedashboard.website" >> "$GITHUB_OUTPUT"
+
       - name: Run the deploy script on the server
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -49,7 +56,7 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
           for v in SSH_KEY KNOWN_HOSTS DEPLOY_HOST DEPLOY_USER; do
-            [ -n "${!v}" ] || { echo "::error::secret for $v is not set on the production environment"; exit 1; }
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set on the ${{ github.ref_name == 'main' && 'production' || 'test' }} environment"; exit 1; }
           done
           install -m 700 -d ~/.ssh
           # Pasted secrets often carry Windows line endings or blank lines,
@@ -64,4 +71,4 @@ jobs:
             -o ServerAliveInterval=30 "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
 
       - name: Check the live site answers
-        run: curl -fsS -o /dev/null --retry 5 --retry-delay 5 --retry-all-errors https://mosquitosurveillancedashboard.website/login
+        run: curl -fsS -o /dev/null --retry 5 --retry-delay 5 --retry-all-errors "${{ steps.site.outputs.url }}/login"

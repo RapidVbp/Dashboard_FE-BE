@@ -208,6 +208,9 @@ def make_user(db_session):
             approval_status=overrides.pop("approval_status", ApprovalStatus.APPROVED),
             role=role,
             cluster_id=cluster_id,
+            # Accounts get 2FA by default; fixtures opt out so login tests
+            # get tokens directly unless they ask for a challenge.
+            two_factor_enabled=overrides.pop("two_factor_enabled", False),
             **overrides,
         )
         db_session.add(user)

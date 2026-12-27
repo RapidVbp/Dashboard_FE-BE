@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # API_DOCS=false in production; third parties use the dashboard's
     # /api-reference.html, which documents only /api/v1.
     API_DOCS: bool = True
+    # Test stack only (docker-compose.test.yml sets it): nobody is asked for a
+    # sign-in code, whatever the Settings page or the database say.
+    TWO_FACTOR_DISABLED: bool = False
 
     class Config:
         env_file = ".env"
